@@ -2,7 +2,9 @@
  * routes/creditRequest.routes.js
  *
  * All routes are JWT-protected:
- *   POST   /api/requests             — authenticated users only
+ *   POST   /api/requests             — authenticated users only; if req.user.walletAddress is linked,
+ *                                      entityAddress must match it (unlinked accounts remain allowed
+ *                                      with submittedBy recorded)
  *   GET    /api/requests/mine        — authenticated users (own requests)
  *   GET    /api/requests/pending     — admin only
  *   POST   /api/requests/:id/approve — admin only (atomic PENDING -> PROCESSING lock)
@@ -74,6 +76,12 @@ export function createCreditRequestRouter({
             }
             if (!ethers.isAddress(entityAddress)) {
                 return res.status(400).json({ success: false, error: 'Invalid Ethereum address.' });
+            }
+            if (req.user?.walletAddress && entityAddress.toLowerCase() !== req.user.walletAddress.toLowerCase()) {
+                return res.status(403).json({
+                    success: false,
+                    error: 'entityAddress does not match your linked wallet.',
+                });
             }
             if (!['CREDIT', 'DEBT'].includes(type)) {
                 return res.status(400).json({ success: false, error: "type must be 'CREDIT' or 'DEBT'." });

@@ -26,6 +26,23 @@ const UserSchema = new mongoose.Schema(
             enum: ['USER', 'ADMIN'],
             default: 'USER',
         },
+        walletAddress: {
+            type: String,
+            lowercase: true,
+            trim: true,
+            unique: true,
+            sparse: true,
+            default: undefined,
+            set: (v) => (typeof v === 'string' && v.trim() ? v.trim().toLowerCase() : undefined),
+        },
+        walletNonce: {
+            type: String,
+            default: null,
+        },
+        walletNonceExpiresAt: {
+            type: Date,
+            default: null,
+        },
     },
     { timestamps: true }
 );

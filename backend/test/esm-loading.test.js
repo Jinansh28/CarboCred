@@ -11,6 +11,7 @@ const BACKEND_MODULES = [
     "index.js",
     "listener.js",
     "signer.js",
+    "scripts/seedAdmin.js",
     "src/controllers/entityProfile.controller.js",
     "src/middleware/requireAdmin.js",
     "src/middleware/requireAuth.js",
@@ -21,6 +22,7 @@ const BACKEND_MODULES = [
     "src/routes/creditRequest.routes.js",
     "src/routes/entityProfile.routes.js",
     "src/utils/hashAccountId.js",
+    "src/utils/verifyWalletSignature.js",
 ];
 
 describe("Backend ESM module loading", () => {

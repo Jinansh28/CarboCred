@@ -5,6 +5,7 @@
  */
 
 import express from 'express';
+import requireAuth from '../middleware/requireAuth.js';
 import { getProfile, upsertProfile } from '../controllers/entityProfile.controller.js';
 
 const router = express.Router();
@@ -12,7 +13,7 @@ const router = express.Router();
 // GET /entity/profile/:accountId
 router.get('/profile/:accountId', getProfile);
 
-// POST /entity/profile
-router.post('/profile', upsertProfile);
+// POST /entity/profile (JWT + EIP-191 signature ownership required)
+router.post('/profile', requireAuth, upsertProfile);
 
 export default router;

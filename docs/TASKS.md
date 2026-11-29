@@ -64,7 +64,7 @@
   - **Acceptance Criteria:** Concurrent `approve` calls for the same ID execute at most 1 on-chain tx (`200` + `409`).
   - **Verification:** Write automated integration test mocking `signer.js` with artificial `50ms` delay and calling `Promise.all([approve, approve])` -> assert `awardCredits` called exactly once.
 
-- [ ] **M2.2 — Harden Auth, Profile Ownership & Remove Public Admin Seed Escalation** *(Refs: C-05, C-06, P0-5)*
+- [x] **M2.2 — Harden Auth, Profile Ownership & Remove Public Admin Seed Escalation** *(Refs: C-05, C-06, P0-5)*
   - **Steps:**
     1. Remove `adminSeedKey` elevation from `POST /auth/register` (`backend/src/routes/auth.routes.js` L44–50) and remove admin seed toggle from `frontend/src/pages/SignupPage.jsx`. Create `backend/scripts/seedAdmin.js` CLI utility.
     2. Protect `POST /entity/profile` with `requireAuth` and require `{ accountId, businessName, walletAddress, signature }` verified via `ethers.verifyMessage` + `hashAccountId(walletAddress) === accountId` (reuse `backend/src/utils/hashAccountId.js`!).

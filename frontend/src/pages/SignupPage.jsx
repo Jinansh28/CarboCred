@@ -1,7 +1,6 @@
 /**
  * pages/SignupPage.jsx
  * Full-screen Obsidian-styled signup form.
- * Supports an optional Admin Seed Key for creating admin accounts.
  */
 
 import { useState } from 'react'
@@ -14,8 +13,6 @@ export default function SignupPage({ onSwitchToLogin }) {
     const [email, setEmail] = useState('')
     const [password, setPassword] = useState('')
     const [confirm, setConfirm] = useState('')
-    const [seedKey, setSeedKey] = useState('')
-    const [showSeed, setShowSeed] = useState(false)
     const [error, setError] = useState(null)
     const [loading, setLoading] = useState(false)
 
@@ -26,7 +23,7 @@ export default function SignupPage({ onSwitchToLogin }) {
         if (password.length < 6) { setError('Password must be at least 6 characters.'); return }
         setLoading(true)
         try {
-            await signup(email, password, seedKey || undefined)
+            await signup(email, password)
         } catch (err) {
             setError(err.message)
         } finally {
@@ -98,33 +95,6 @@ export default function SignupPage({ onSwitchToLogin }) {
                             disabled={loading}
                         />
                     </div>
-
-                    {/* Admin seed key — hidden by default */}
-                    <button
-                        type="button"
-                        onClick={() => setShowSeed(v => !v)}
-                        style={s.seedToggle}
-                    >
-                        {showSeed ? '▾ Hide' : '▸ Registering as admin?'}
-                    </button>
-                    <AnimatePresence>
-                        {showSeed && (
-                            <motion.div
-                                initial={{ opacity: 0, height: 0 }}
-                                animate={{ opacity: 1, height: 'auto' }}
-                                exit={{ opacity: 0, height: 0 }}
-                                style={s.field}
-                            >
-                                <label style={s.label}>Admin Seed Key</label>
-                                <input
-                                    style={s.input} type="password"
-                                    placeholder="Contact your system administrator"
-                                    value={seedKey} onChange={e => setSeedKey(e.target.value)}
-                                    disabled={loading}
-                                />
-                            </motion.div>
-                        )}
-                    </AnimatePresence>
 
                     <AnimatePresence>
                         {error && (
@@ -238,12 +208,6 @@ const s = {
         borderRadius: '0.6rem', padding: '0.65rem 0.85rem',
         color: '#f8fafc', fontSize: '0.9rem', fontFamily: 'inherit',
         outline: 'none', transition: 'border-color 0.2s, box-shadow 0.2s',
-    },
-    seedToggle: {
-        background: 'none', border: 'none', color: '#475569',
-        fontSize: '0.75rem', cursor: 'pointer', textAlign: 'left',
-        fontFamily: 'inherit', padding: '0.1rem 0',
-        transition: 'color 0.15s',
     },
     error: {
         color: '#f87171', fontSize: '0.8rem',

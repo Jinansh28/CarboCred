@@ -1,11 +1,14 @@
 import { describe, it, before, after, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import jwt from "jsonwebtoken";
+import { ethers } from "ethers";
 import { WebSocket } from "ws";
 import { app, server, wss, broadcast } from "../index.js";
 import User from "../src/models/User.js";
 import CreditRequest from "../src/models/CreditRequest.js";
 import EntityProfile from "../src/models/EntityProfile.js";
+import { hashAccountId } from "../src/utils/hashAccountId.js";
+import { buildProfileSignatureMessage } from "../src/controllers/entityProfile.controller.js";
 
 let baseUrl;
 let port;
@@ -17,7 +20,6 @@ const savedEnv = {
 
 before(async () => {
     process.env.JWT_SECRET = "route-test-jwt-secret";
-    process.env.ADMIN_SEED_KEY = "route-test-admin-seed";
 
     await new Promise((resolve) => {
         server.listen(0, "127.0.0.1", () => {
@@ -115,7 +117,7 @@ describe("Core Express endpoints and WebSocket", () => {
 });
 
 describe("/auth routes", () => {
-    it("POST /auth/register validates input and adminSeedKey", async () => {
+    it("POST /auth/register validates input and ignores adminSeedKey or role escalation", async () => {
         const resMissing = await fetch(`${baseUrl}/auth/register`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -130,26 +132,17 @@ describe("/auth routes", () => {
         });
         assert.equal(resShort.status, 400);
 
+        process.env.ADMIN_SEED_KEY = "route-test-admin-seed";
+        let createdPayload = null;
         mock.method(User, "findOne", async () => null);
-        const resBadSeed = await fetch(`${baseUrl}/auth/register`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                email: "admin@example.com",
-                password: "password123",
-                adminSeedKey: "wrong-key",
-            }),
+        mock.method(User, "create", async (doc) => {
+            createdPayload = doc;
+            return {
+                _id: "u-1",
+                email: doc.email.toLowerCase(),
+                role: doc.role,
+            };
         });
-        assert.equal(resBadSeed.status, 403);
-    });
-
-    it("POST /auth/register creates user and returns JWT", async () => {
-        mock.method(User, "findOne", async () => null);
-        mock.method(User, "create", async ({ email, role }) => ({
-            _id: "u-1",
-            email: email.toLowerCase(),
-            role,
-        }));
 
         const res = await fetch(`${baseUrl}/auth/register`, {
             method: "POST",
@@ -158,12 +151,15 @@ describe("/auth routes", () => {
                 email: "Green@Example.com",
                 password: "password123",
                 adminSeedKey: process.env.ADMIN_SEED_KEY,
+                role: "ADMIN",
             }),
         });
         assert.equal(res.status, 201);
         const body = await res.json();
         assert.equal(body.success, true);
-        assert.equal(body.user.role, "ADMIN");
+        assert.equal(createdPayload.role, "USER");
+        assert.equal(body.user.role, "USER");
+        assert.equal(body.user.walletAddress, null);
         assert.ok(body.token);
     });
 
@@ -173,6 +169,7 @@ describe("/auth routes", () => {
                 _id: "u-2",
                 email: "user@example.com",
                 role: "USER",
+                walletAddress: undefined,
                 comparePassword: async (pw) => pw === "secret123",
             }),
         }));
@@ -185,6 +182,7 @@ describe("/auth routes", () => {
         assert.equal(loginRes.status, 200);
         const loginBody = await loginRes.json();
         assert.equal(loginBody.success, true);
+        assert.equal(loginBody.user.walletAddress, null);
         assert.ok(loginBody.token);
 
         mock.method(User, "findById", async (id) =>
@@ -195,7 +193,12 @@ describe("/auth routes", () => {
         });
         assert.equal(meRes.status, 200);
         const meBody = await meRes.json();
-        assert.deepEqual(meBody.user, { id: "u-2", email: "user@example.com", role: "USER" });
+        assert.deepEqual(meBody.user, {
+            id: "u-2",
+            email: "user@example.com",
+            role: "USER",
+            walletAddress: null,
+        });
     });
 });
 
@@ -273,8 +276,10 @@ describe("/api/requests and /entity routes", () => {
         assert.equal(adminBody.requests.length, 1);
     });
 
-    it("/entity/profile GET and POST validate accountId and persist via model", async () => {
-        const validAccountId = "a".repeat(64);
+    it("/entity/profile GET and POST require auth, verify EIP-191 ownership, and persist via model", async () => {
+        const wallet = ethers.Wallet.createRandom();
+        const otherWallet = ethers.Wallet.createRandom();
+        const validAccountId = hashAccountId(wallet.address);
 
         mock.method(EntityProfile, "findOne", async ({ accountId }) =>
             accountId === validAccountId ? { businessName: "SolarGrid Inc" } : null
@@ -288,21 +293,70 @@ describe("/api/requests and /entity routes", () => {
         assert.equal(missingRes.status, 200);
         assert.deepEqual(await missingRes.json(), { exists: false });
 
-        const badHexRes = await fetch(`${baseUrl}/entity/profile`, {
+        // Unauthenticated POST is rejected
+        const unauthRes = await fetch(`${baseUrl}/entity/profile`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ accountId: "short", businessName: "SolarGrid" }),
+            body: JSON.stringify({ accountId: validAccountId, businessName: "SolarGrid Inc" }),
+        });
+        assert.equal(unauthRes.status, 401);
+
+        mock.method(User, "findById", async () => ({
+            _id: "u-profile",
+            email: "profile@example.com",
+            role: "USER",
+        }));
+        const token = jwt.sign({ id: "u-profile" }, process.env.JWT_SECRET);
+
+        const badHexRes = await fetch(`${baseUrl}/entity/profile`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+                accountId: "short",
+                businessName: "SolarGrid",
+                walletAddress: wallet.address,
+                signature: "0x1234",
+            }),
         });
         assert.equal(badHexRes.status, 400);
+
+        const validMessage = buildProfileSignatureMessage(validAccountId, "SolarGrid Inc");
+        const forgedSig = await otherWallet.signMessage(validMessage);
+        const forgedRes = await fetch(`${baseUrl}/entity/profile`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+                accountId: validAccountId,
+                businessName: "SolarGrid Inc",
+                walletAddress: wallet.address,
+                signature: forgedSig,
+            }),
+        });
+        assert.equal(forgedRes.status, 403);
 
         mock.method(EntityProfile, "findOneAndUpdate", async ({ accountId }, { businessName }) => ({
             accountId,
             businessName,
         }));
+        const validSig = await wallet.signMessage(validMessage);
         const upsertRes = await fetch(`${baseUrl}/entity/profile`, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ accountId: validAccountId, businessName: "SolarGrid Inc" }),
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+                accountId: validAccountId,
+                businessName: "SolarGrid Inc",
+                walletAddress: wallet.address,
+                signature: validSig,
+            }),
         });
         assert.equal(upsertRes.status, 200);
         const upsertBody = await upsertRes.json();

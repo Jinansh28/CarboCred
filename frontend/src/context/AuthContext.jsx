@@ -57,11 +57,11 @@ export function AuthProvider({ children }) {
         return json.user
     }
 
-    async function signup(email, password, adminSeedKey) {
+    async function signup(email, password) {
         const res = await fetch(`${BACKEND_URL}/auth/register`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email, password, adminSeedKey: adminSeedKey || undefined }),
+            body: JSON.stringify({ email, password }),
         })
         const json = await res.json()
         if (!json.success) throw new Error(json.error)
