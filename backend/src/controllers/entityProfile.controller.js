@@ -26,7 +26,7 @@ export function buildProfileSignatureMessage(accountId, businessName) {
  * Get profile by accountId.
  * GET /entity/profile/:accountId
  */
-export const getProfile = async (req, res) => {
+export const getProfile = async (req, res, next) => {
     try {
         const { accountId } = req.params;
         if (!accountId) {
@@ -41,8 +41,7 @@ export const getProfile = async (req, res) => {
             return res.json({ exists: false });
         }
     } catch (err) {
-        console.error('[API] /entity/profile/:accountId error:', err.message);
-        res.status(500).json({ error: err.message });
+        return next(err);
     }
 };
 
@@ -50,7 +49,7 @@ export const getProfile = async (req, res) => {
  * Upsert profile (JWT + EIP-191 wallet ownership signature required).
  * POST /entity/profile
  */
-export const upsertProfile = async (req, res) => {
+export const upsertProfile = async (req, res, next) => {
     try {
         const { accountId, businessName, walletAddress, signature } = req.body ?? {};
 
@@ -117,7 +116,6 @@ export const upsertProfile = async (req, res) => {
 
         res.json({ success: true, profile });
     } catch (err) {
-        console.error('[API] POST /entity/profile error:', err.message);
-        res.status(500).json({ success: false, error: err.message });
+        return next(err);
     }
 };

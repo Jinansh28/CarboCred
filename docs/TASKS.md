@@ -72,7 +72,7 @@
   - **Acceptance Criteria:** Unauthenticated or forged-address profile updates return `401`/`403`; public signup always creates `USER`.
   - **Verification:** Integration test suite verifying 401/403 on unauthorized mutations and valid EIP-191 signature flow.
 
-- [ ] **M2.3 — Patch Vulnerable Backend Dependencies & Add Security/Observability Middleware** *(Refs: P-05, P2-1)*
+- [x] **M2.3 — Patch Vulnerable Backend Dependencies & Add Security/Observability Middleware** *(Refs: P-05, P2-1)*
   - **Steps:**
     1. Inside `backend/`: upgrade `mongoose` (`^9.13.1`), `express` (`^4.22.3`), `ws` (`^8.23.0`); install `helmet`, `cors`, `express-rate-limit`, `zod`, `pino`.
     2. Create `backend/src/config/env.js` validating all required env vars at boot; await `mongoose.connect(env.MONGO_URI)` before `server.listen()`.

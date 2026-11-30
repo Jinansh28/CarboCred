@@ -18,6 +18,8 @@
  *   │    POST /api/requests      → queue (auth)       │
  *   │    GET  /api/requests/pending → admin only      │
  *   │    POST /api/requests/:id/approve → admin only  │
+ *   │    GET  /health           → liveness probe      │
+ *   │    GET  /ready            → DB + RPC readiness  │
  *   └─────────────────────────────────────────────────┘
  *
  * No mutable state is stored locally for balances.
@@ -33,6 +35,13 @@ import { fileURLToPath, pathToFileURL } from "url";
 import { WebSocketServer } from "ws";
 import { ethers } from "ethers";
 import mongoose from "mongoose";
+import helmet from "helmet";
+import cors from "cors";
+import logger from "./src/utils/logger.js";
+import { parseCorsOrigins, validateEnv } from "./src/config/env.js";
+import { createAuthRateLimiter, createApiRateLimiter } from "./src/middleware/rateLimiters.js";
+import errorHandler from "./src/middleware/errorHandler.js";
+import { createReadinessHandler } from "./src/middleware/readiness.js";
 import { startListeners, stopListeners } from "./listener.js";
 import { getProvider } from "./signer.js";
 import authRoutes from "./src/routes/auth.routes.js";
@@ -42,7 +51,61 @@ import creditRequestRoutes from "./src/routes/creditRequest.routes.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.join(__dirname, ".env") });
 
-const PORT = process.env.PORT || 4000;
+const DEFAULT_PORT = process.env.PORT || 4000;
+
+const CREDIT_TOKEN_READ_ABI = [
+    "function getPosition(address) view returns (uint256 credits, uint256 debt)",
+    "function netCredits(address) view returns (int256)",
+];
+
+let readCreditTokenContract = null;
+let readContractKey = null;
+
+/**
+ * Returns a module-scoped read-only CarbonCreditToken Contract instance,
+ * initialized lazily so importing index.js in tests does not require env vars.
+ */
+export function getReadCreditTokenContract() {
+    const tokenAddress = process.env.CARBON_CREDIT_TOKEN_ADDRESS;
+    if (!tokenAddress || !ethers.isAddress(tokenAddress)) {
+        throw new Error("CARBON_CREDIT_TOKEN_ADDRESS must be a valid Ethereum address");
+    }
+    const rpcUrl = process.env.RPC_URL || "";
+    const cacheKey = `${tokenAddress.toLowerCase()}::${rpcUrl}`;
+
+    if (!readCreditTokenContract || readContractKey !== cacheKey) {
+        readCreditTokenContract = new ethers.Contract(
+            tokenAddress,
+            CREDIT_TOKEN_READ_ABI,
+            getProvider()
+        );
+        readContractKey = cacheKey;
+    }
+
+    return readCreditTokenContract;
+}
+
+export function resetReadCreditTokenContract() {
+    readCreditTokenContract = null;
+    readContractKey = null;
+}
+
+export function createCorsOptions(getAllowedOrigins = () => parseCorsOrigins(process.env.CORS_ORIGIN)) {
+    return {
+        origin(requestOrigin, callback) {
+            if (!requestOrigin) {
+                return callback(null, true);
+            }
+            const allowed = getAllowedOrigins();
+            if (allowed.includes("*") || allowed.includes(requestOrigin)) {
+                return callback(null, true);
+            }
+            return callback(null, false);
+        },
+        methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allowedHeaders: ["Content-Type", "Authorization"],
+    };
+}
 
 // ── Express HTTP server ───────────────────────────────────────────────────
 export const app = express();
@@ -51,43 +114,30 @@ export const server = http.createServer(app);
 // ── Database ──────────────────────────────────────────────────────────────
 export async function connectDatabase(uri = process.env.MONGO_URI) {
     if (!uri) {
-        console.warn("[DB] MONGO_URI not set; skipping MongoDB connection");
-        return null;
+        throw new Error("MONGO_URI is required to connect to MongoDB");
     }
-    try {
-        const conn = await mongoose.connect(uri);
-        console.log("[DB] Connected to MongoDB");
-        return conn;
-    } catch (err) {
-        console.error("[DB] Connection error:", err.message);
-        return null;
-    }
+    const conn = await mongoose.connect(uri);
+    logger.info("[DB] Connected to MongoDB");
+    return conn;
 }
 
-app.use(express.json());
-
-// CORS — allow all origins (dev mode)
-app.use((req, res, next) => {
-    res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
-    if (req.method === "OPTIONS") return res.sendStatus(204);
-    next();
-});
+app.use(helmet());
+app.use(cors(createCorsOptions()));
+app.use(express.json({ limit: "100kb" }));
 
 // ── WebSocket server ──────────────────────────────────────────────────────
 export const wss = new WebSocketServer({ server });
 const clients = new Set();
 
-wss.on("connection", (ws, req) => {
+wss.on("connection", (ws) => {
     clients.add(ws);
-    console.log(`[WS] Client connected. Total: ${clients.size}`);
+    logger.info({ clients: clients.size }, "[WS] Client connected");
 
     ws.send(JSON.stringify({ type: "connected", message: "CarboCred live feed active" }));
 
     ws.on("close", () => {
         clients.delete(ws);
-        console.log(`[WS] Client disconnected. Total: ${clients.size}`);
+        logger.info({ clients: clients.size }, "[WS] Client disconnected");
     });
 });
 
@@ -112,24 +162,14 @@ export function broadcast(eventData) {
  * Returns: { credits, debt, netCredits }
  * No local database — reads directly from CarbonCreditToken.
  */
-app.get("/position/:address", async (req, res) => {
+app.get("/position/:address", async (req, res, next) => {
     try {
         const { address } = req.params;
         if (!ethers.isAddress(address)) {
             return res.status(400).json({ error: "Invalid Ethereum address" });
         }
 
-        const CREDIT_TOKEN_ABI = [
-            "function getPosition(address) view returns (uint256 credits, uint256 debt)",
-            "function netCredits(address) view returns (int256)",
-        ];
-        const provider = getProvider();
-        const contract = new ethers.Contract(
-            process.env.CARBON_CREDIT_TOKEN_ADDRESS,
-            CREDIT_TOKEN_ABI,
-            provider
-        );
-
+        const contract = getReadCreditTokenContract();
         const [credits, debt] = await contract.getPosition(address);
         const net = await contract.netCredits(address);
 
@@ -140,39 +180,146 @@ app.get("/position/:address", async (req, res) => {
             netCredits: net.toString(),
         });
     } catch (err) {
-        console.error("[API] /position error:", err.message);
-        res.status(500).json({ error: err.message });
+        return next(err);
     }
 });
 
-// ── Auth Routes ───────────────────────────────────────────────────────────
-app.use("/auth", authRoutes);
+// ── Auth Routes (rate-limited) ────────────────────────────────────────────
+app.use("/auth", createAuthRateLimiter(), authRoutes);
 
 // ── Identity Routes ───────────────────────────────────────────────────────
 app.use("/entity", entityProfileRoutes);
 
-// ── Credit Request Routes (Admin Validation Workflow) ─────────────────────
-app.use("/api/requests", creditRequestRoutes);
+// ── Credit Request Routes (rate-limited) ──────────────────────────────────
+app.use("/api/requests", createApiRateLimiter(), creditRequestRoutes);
 
-// ── Health check ──────────────────────────────────────────────────────────
+// ── Liveness & Readiness Probes ───────────────────────────────────────────
 app.get("/health", (_req, res) => res.json({ status: "ok" }));
+app.get("/ready", createReadinessHandler());
 
-// ── Start ─────────────────────────────────────────────────────────────────
-export function startServer(port = PORT) {
+// ── 404 & Unified Error Middleware ────────────────────────────────────────
+app.use((_req, res) => {
+    res.status(404).json({ success: false, error: "Not found." });
+});
+app.use(errorHandler);
+
+// ── Lifecycle & Graceful Shutdown ─────────────────────────────────────────
+let signalsAttached = false;
+let shutdownPromise = null;
+
+export function shutdown(
+    signal = "SIGTERM",
+    {
+        timeoutMs = 10_000,
+        exitFn = (code) => process.exit(code),
+        stopListenersFn = stopListeners,
+        disconnectDbFn = () => mongoose.disconnect(),
+        wsServer = wss,
+        httpServer = server,
+    } = {}
+) {
+    if (shutdownPromise) {
+        return shutdownPromise;
+    }
+
+    shutdownPromise = (async () => {
+        logger.info({ signal }, "[Server] Graceful shutdown initiated");
+        const forceTimer = setTimeout(() => {
+            logger.error({ signal }, "[Server] Shutdown timed out; forcing exit");
+            exitFn(1);
+        }, timeoutMs);
+        if (typeof forceTimer.unref === "function") forceTimer.unref();
+
+        try {
+            await stopListenersFn().catch((err) => {
+                logger.warn({ err }, "[Server] Error stopping blockchain listeners");
+            });
+
+            if (wsServer) {
+                for (const client of wsServer.clients) {
+                    try {
+                        client.close(1001, "Server shutting down");
+                    } catch {
+                        client.terminate();
+                    }
+                }
+                await new Promise((resolve) => wsServer.close(() => resolve()));
+            }
+
+            if (httpServer?.listening) {
+                await new Promise((resolve, reject) => {
+                    httpServer.close((err) => (err ? reject(err) : resolve()));
+                });
+            }
+
+            if (mongoose.connection.readyState !== 0) {
+                await disconnectDbFn();
+            }
+
+            clearTimeout(forceTimer);
+            logger.info("[Server] Shutdown complete");
+            exitFn(0);
+        } catch (err) {
+            clearTimeout(forceTimer);
+            logger.error({ err }, "[Server] Error during shutdown");
+            exitFn(1);
+        }
+    })();
+
+    return shutdownPromise;
+}
+
+export function resetShutdownForTest() {
+    shutdownPromise = null;
+}
+
+function attachShutdownSignals() {
+    if (signalsAttached) return;
+    signalsAttached = true;
+    process.once("SIGINT", () => shutdown("SIGINT"));
+    process.once("SIGTERM", () => shutdown("SIGTERM"));
+}
+
+export function startServer(port = DEFAULT_PORT) {
+    attachShutdownSignals();
+
     server.listen(port, () => {
-        console.log(`\n🌿 CarboCred backend running`);
-        console.log(`   HTTP  → http://localhost:${port}`);
-        console.log(`   WS    → ws://localhost:${port}\n`);
-        startListeners(broadcast);
-    });
-
-    process.on("SIGTERM", async () => {
-        console.log("[Server] Shutting down...");
-        await stopListeners();
-        server.close();
+        logger.info({ port }, "CarboCred backend running");
+        if (process.env.MARKETPLACE_ADDRESS) {
+            startListeners(broadcast);
+        } else {
+            logger.warn("[Listener] MARKETPLACE_ADDRESS not set; skipping contract event listeners");
+        }
     });
 
     return server;
+}
+
+export async function boot({
+    rawEnv = process.env,
+    validateEnvFn = validateEnv,
+    connectDbFn = connectDatabase,
+    startServerFn = startServer,
+    exitFn = (code) => process.exit(code),
+} = {}) {
+    let env;
+    try {
+        env = validateEnvFn(rawEnv);
+    } catch (err) {
+        logger.fatal({ err }, "Invalid environment configuration — aborting startup");
+        exitFn(1);
+        return null;
+    }
+
+    try {
+        await connectDbFn(env.MONGO_URI);
+        return startServerFn(env.PORT);
+    } catch (err) {
+        logger.fatal({ err }, "Backend startup failed — aborting");
+        await mongoose.disconnect().catch(() => {});
+        exitFn(1);
+        return null;
+    }
 }
 
 const isMain = (() => {
@@ -185,6 +332,5 @@ const isMain = (() => {
 })();
 
 if (isMain) {
-    connectDatabase();
-    startServer();
+    await boot();
 }

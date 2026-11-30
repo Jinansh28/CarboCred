@@ -64,7 +64,7 @@ export function createCreditRequestRouter({
 
     // ── POST /api/requests ────────────────────────────────────────────────────
     // Authenticated users submit a PENDING request.
-    router.post('/', requireAuth, async (req, res) => {
+    router.post('/', requireAuth, async (req, res, next) => {
         try {
             const { entityAddress, type, amount, reason } = req.body;
 
@@ -109,14 +109,13 @@ export function createCreditRequestRouter({
             console.log(`[Requests] New ${type} request from ${entityAddress}: ${parsedAmount} → ID ${request._id}`);
             res.status(201).json({ success: true, requestId: request._id });
         } catch (err) {
-            console.error('[Requests] POST / error:', err.message);
-            res.status(500).json({ success: false, error: err.message });
+            return next(err);
         }
     });
 
     // ── GET /api/requests/mine ────────────────────────────────────────────────
     // Authenticated user — list own submitted requests (paginated).
-    router.get('/mine', requireAuth, async (req, res) => {
+    router.get('/mine', requireAuth, async (req, res, next) => {
         try {
             const rawPage = Number.parseInt(req.query.page, 10);
             const rawLimit = Number.parseInt(req.query.limit, 10);
@@ -136,28 +135,26 @@ export function createCreditRequestRouter({
 
             res.json({ success: true, requests, page, limit, total });
         } catch (err) {
-            console.error('[Requests] GET /mine error:', err.message);
-            res.status(500).json({ success: false, error: err.message });
+            return next(err);
         }
     });
 
     // ── GET /api/requests/pending ─────────────────────────────────────────────
     // Admin only — list PENDING requests.
-    router.get('/pending', requireAuth, requireAdmin, async (req, res) => {
+    router.get('/pending', requireAuth, requireAdmin, async (req, res, next) => {
         try {
             const requests = await CreditRequestModel.find({ status: 'PENDING' })
                 .sort({ createdAt: -1 })
                 .lean();
             res.json({ success: true, requests });
         } catch (err) {
-            console.error('[Requests] GET /pending error:', err.message);
-            res.status(500).json({ success: false, error: err.message });
+            return next(err);
         }
     });
 
     // ── POST /api/requests/:id/approve ────────────────────────────────────────
     // Admin only — atomically claim PENDING -> PROCESSING and mint/record on-chain.
-    router.post('/:id/approve', requireAuth, requireAdmin, async (req, res) => {
+    router.post('/:id/approve', requireAuth, requireAdmin, async (req, res, next) => {
         if (!mongoose.isValidObjectId(req.params.id)) {
             return res.status(400).json({ success: false, error: 'Invalid request ID.' });
         }
@@ -187,8 +184,7 @@ export function createCreditRequestRouter({
                 });
             }
         } catch (err) {
-            console.error('[Requests] POST /:id/approve lock error:', err.message);
-            return res.status(500).json({ success: false, error: err.message });
+            return next(err);
         }
 
         try {
@@ -242,13 +238,13 @@ export function createCreditRequestRouter({
                 console.error('[Requests] POST /:id/approve recovery error:', recoveryErr.message);
             }
 
-            return res.status(500).json({ success: false, error: txErr.message });
+            return next(txErr);
         }
     });
 
     // ── POST /api/requests/:id/reject ─────────────────────────────────────────
     // Admin only — atomically reject without on-chain action.
-    router.post('/:id/reject', requireAuth, requireAdmin, async (req, res) => {
+    router.post('/:id/reject', requireAuth, requireAdmin, async (req, res, next) => {
         if (!mongoose.isValidObjectId(req.params.id)) {
             return res.status(400).json({ success: false, error: 'Invalid request ID.' });
         }
@@ -286,8 +282,7 @@ export function createCreditRequestRouter({
             console.log(`[Requests] ❌ Rejected ${request._id}`);
             return res.json({ success: true, requestId: request._id });
         } catch (err) {
-            console.error('[Requests] POST /:id/reject error:', err.message);
-            return res.status(500).json({ success: false, error: err.message });
+            return next(err);
         }
     });
 

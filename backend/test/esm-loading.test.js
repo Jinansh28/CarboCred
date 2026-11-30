@@ -12,7 +12,11 @@ const BACKEND_MODULES = [
     "listener.js",
     "signer.js",
     "scripts/seedAdmin.js",
+    "src/config/env.js",
     "src/controllers/entityProfile.controller.js",
+    "src/middleware/errorHandler.js",
+    "src/middleware/rateLimiters.js",
+    "src/middleware/readiness.js",
     "src/middleware/requireAdmin.js",
     "src/middleware/requireAuth.js",
     "src/models/CreditRequest.js",
@@ -22,6 +26,7 @@ const BACKEND_MODULES = [
     "src/routes/creditRequest.routes.js",
     "src/routes/entityProfile.routes.js",
     "src/utils/hashAccountId.js",
+    "src/utils/logger.js",
     "src/utils/verifyWalletSignature.js",
 ];
 

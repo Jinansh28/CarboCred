@@ -16,10 +16,12 @@ let port;
 const savedEnv = {
     JWT_SECRET: process.env.JWT_SECRET,
     ADMIN_SEED_KEY: process.env.ADMIN_SEED_KEY,
+    CORS_ORIGIN: process.env.CORS_ORIGIN,
 };
 
 before(async () => {
     process.env.JWT_SECRET = "route-test-jwt-secret";
+    process.env.CORS_ORIGIN = "http://localhost:3000,https://app.carbocred.io";
 
     await new Promise((resolve) => {
         server.listen(0, "127.0.0.1", () => {
@@ -41,6 +43,9 @@ after(async () => {
     if (savedEnv.ADMIN_SEED_KEY === undefined) delete process.env.ADMIN_SEED_KEY;
     else process.env.ADMIN_SEED_KEY = savedEnv.ADMIN_SEED_KEY;
 
+    if (savedEnv.CORS_ORIGIN === undefined) delete process.env.CORS_ORIGIN;
+    else process.env.CORS_ORIGIN = savedEnv.CORS_ORIGIN;
+
     for (const client of wss.clients) {
         client.terminate();
     }
@@ -51,17 +56,47 @@ after(async () => {
 });
 
 describe("Core Express endpoints and WebSocket", () => {
-    it("GET /health returns 200 ok and CORS headers", async () => {
-        const res = await fetch(`${baseUrl}/health`);
-        assert.equal(res.status, 200);
-        assert.equal(res.headers.get("access-control-allow-origin"), "*");
-        const body = await res.json();
+    it("GET /health returns 200 ok, helmet headers, and origin-restricted CORS headers", async () => {
+        const allowedRes = await fetch(`${baseUrl}/health`, {
+            headers: { Origin: "http://localhost:3000" },
+        });
+        assert.equal(allowedRes.status, 200);
+        assert.equal(allowedRes.headers.get("access-control-allow-origin"), "http://localhost:3000");
+        assert.equal(allowedRes.headers.get("x-content-type-options"), "nosniff");
+        const body = await allowedRes.json();
         assert.deepEqual(body, { status: "ok" });
+
+        const secondAllowedRes = await fetch(`${baseUrl}/health`, {
+            headers: { Origin: "https://app.carbocred.io" },
+        });
+        assert.equal(secondAllowedRes.status, 200);
+        assert.equal(secondAllowedRes.headers.get("access-control-allow-origin"), "https://app.carbocred.io");
+
+        const disallowedRes = await fetch(`${baseUrl}/health`, {
+            headers: { Origin: "https://evil.example" },
+        });
+        assert.equal(disallowedRes.status, 200);
+        assert.equal(disallowedRes.headers.get("access-control-allow-origin"), null);
     });
 
-    it("OPTIONS preflight returns 204", async () => {
-        const res = await fetch(`${baseUrl}/health`, { method: "OPTIONS" });
+    it("OPTIONS preflight returns 204 for allowed origin and omits ACAO for disallowed origin", async () => {
+        const res = await fetch(`${baseUrl}/health`, {
+            method: "OPTIONS",
+            headers: {
+                Origin: "http://localhost:3000",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "Authorization,Content-Type",
+            },
+        });
         assert.equal(res.status, 204);
+        assert.equal(res.headers.get("access-control-allow-origin"), "http://localhost:3000");
+
+        const blockedRes = await fetch(`${baseUrl}/health`, {
+            method: "OPTIONS",
+            headers: { Origin: "https://evil.example" },
+        });
+        assert.equal(blockedRes.status, 404);
+        assert.equal(blockedRes.headers.get("access-control-allow-origin"), null);
     });
 
     it("GET /position/:address rejects invalid Ethereum addresses with 400", async () => {

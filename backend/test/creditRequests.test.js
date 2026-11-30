@@ -6,6 +6,7 @@ import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import User from "../src/models/User.js";
 import { createCreditRequestRouter } from "../src/routes/creditRequest.routes.js";
+import errorHandler from "../src/middleware/errorHandler.js";
 
 function createInMemoryCreditRequestModel(initialDocs = []) {
     const store = new Map();
@@ -125,6 +126,7 @@ describe("M2.1 CreditRequest atomic approvals, validation, and /mine", () => {
                 },
             })
         );
+        app.use(errorHandler);
 
         server = http.createServer(app);
         await new Promise((resolve) => {

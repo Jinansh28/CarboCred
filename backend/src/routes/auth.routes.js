@@ -40,7 +40,7 @@ function signToken(userId) {
 }
 
 // ── POST /auth/register ───────────────────────────────────────────────────
-router.post('/register', async (req, res) => {
+router.post('/register', async (req, res, next) => {
     try {
         const { email, password } = req.body ?? {};
 
@@ -71,13 +71,12 @@ router.post('/register', async (req, res) => {
             user: formatAuthUser(user),
         });
     } catch (err) {
-        console.error('[Auth] Register error:', err.message);
-        res.status(500).json({ success: false, error: err.message });
+        return next(err);
     }
 });
 
 // ── POST /auth/login ──────────────────────────────────────────────────────
-router.post('/login', async (req, res) => {
+router.post('/login', async (req, res, next) => {
     try {
         const { email, password } = req.body ?? {};
 
@@ -107,8 +106,7 @@ router.post('/login', async (req, res) => {
             user: formatAuthUser(user),
         });
     } catch (err) {
-        console.error('[Auth] Login error:', err.message);
-        res.status(500).json({ success: false, error: err.message });
+        return next(err);
     }
 });
 
@@ -118,7 +116,7 @@ router.get('/me', requireAuth, (req, res) => {
 });
 
 // ── GET /auth/nonce ───────────────────────────────────────────────────────
-router.get('/nonce', requireAuth, async (req, res) => {
+router.get('/nonce', requireAuth, async (req, res, next) => {
     try {
         const nonce = crypto.randomBytes(16).toString('hex');
         const expiresAt = new Date(Date.now() + WALLET_NONCE_TTL_MS);
@@ -135,13 +133,12 @@ router.get('/nonce', requireAuth, async (req, res) => {
         const message = buildWalletLinkMessage(nonce);
         res.json({ success: true, nonce, message });
     } catch (err) {
-        console.error('[Auth] Nonce error:', err.message);
-        res.status(500).json({ success: false, error: err.message });
+        return next(err);
     }
 });
 
 // ── POST /auth/link-wallet ────────────────────────────────────────────────
-router.post('/link-wallet', requireAuth, async (req, res) => {
+router.post('/link-wallet', requireAuth, async (req, res, next) => {
     try {
         const { walletAddress, signature } = req.body ?? {};
 
@@ -213,8 +210,7 @@ router.post('/link-wallet', requireAuth, async (req, res) => {
                 error: 'This wallet address is already linked to another account.',
             });
         }
-        console.error('[Auth] Link wallet error:', err.message);
-        res.status(500).json({ success: false, error: err.message });
+        return next(err);
     }
 });
 
