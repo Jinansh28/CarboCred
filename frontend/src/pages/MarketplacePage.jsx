@@ -35,8 +35,8 @@ function shortenAddr(addr) {
 function StatChip({ icon, label, value, color }) {
     return (
         <motion.div
-            style={{ ...s.statChip, borderColor: color + '33' }}
-            whileHover={{ scale: 1.03, borderColor: color + '88' }}
+            style={{ ...s.statChip, borderColor: `color-mix(in srgb, ${color} 20%, transparent)` }}
+            whileHover={{ scale: 1.03, borderColor: `color-mix(in srgb, ${color} 53%, transparent)` }}
             transition={{ type: 'spring', stiffness: 300, damping: 20 }}
         >
             <span style={{ fontSize: '1.2rem' }}>{icon}</span>
@@ -186,7 +186,7 @@ export default function MarketplacePage({
                             icon="⚖️"
                             label="Net Position"
                             value={(netCredits >= 0n ? '+' : '') + netCredits.toString()}
-                            color={netCredits <= 0n ? '#10b981' : '#f87171'}
+                            color={netCredits >= 0n ? 'var(--obs-green)' : 'var(--obs-red)'}
                         />
                         <StatChip icon="📋" label="Open Listings" value={listings.length.toString()} color="#3b82f6" />
                     </div>
@@ -230,7 +230,7 @@ export default function MarketplacePage({
                                 {[
                                     { icon: '🟢', label: 'Credits (offsets)', value: credits.toString(), color: 'var(--obs-green)' },
                                     { icon: '🔴', label: 'Debt (emissions)', value: debt.toString(), color: 'var(--obs-red)' },
-                                    { icon: '⚖️', label: 'Net Position', value: (netCredits >= 0n ? '+' : '') + netCredits.toString(), color: netCredits <= 0n ? 'var(--obs-green)' : 'var(--obs-red)', bold: true },
+                                    { icon: '⚖️', label: 'Net Position', value: (netCredits >= 0n ? '+' : '') + netCredits.toString(), color: netCredits >= 0n ? 'var(--obs-green)' : 'var(--obs-red)', bold: true },
                                 ].map(row => (
                                     <div key={row.label} style={s.posRow}>
                                         <span style={s.posLabel}><span>{row.icon}</span> {row.label}</span>

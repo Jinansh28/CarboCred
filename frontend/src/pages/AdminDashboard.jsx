@@ -9,7 +9,7 @@
  * Only rendered in App.jsx when user.role === 'ADMIN'.
  */
 
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect } from 'react'
 // eslint-disable-next-line no-unused-vars
 import { motion, AnimatePresence } from 'framer-motion'
 import { useAccount } from 'wagmi'
@@ -25,8 +25,18 @@ function truncate(addr) {
     return `${addr.slice(0, 8)}…${addr.slice(-6)}`
 }
 
-function fmt(bigint) {
-    try { return Number(bigint).toLocaleString() } catch { return '0' }
+function fmt(value) {
+    return value.toLocaleString()
+}
+
+function signedNet(net) {
+    return (net > 0n ? '+' : '') + fmt(net)
+}
+
+function netStatus(net) {
+    if (net > 0n) return { label: '🟢 Net-Positive', badge: s.badgeGreen }
+    if (net < 0n) return { label: '🔴 Net-Emitter', badge: s.badgeRed }
+    return { label: '⚪ Neutral', badge: s.badgeNeutral }
 }
 
 function timeAgo(dateStr) {
@@ -88,10 +98,10 @@ function BusinessRegistry() {
             {globalStats && (
                 <div style={s.statsRow}>
                     {[
-                        { label: 'Total Entities', value: globalStats.totalFirms ?? firms.length, icon: '🏢' },
-                        { label: 'Total Credits', value: fmt(globalStats.totalCredits ?? 0n), icon: '🟢' },
-                        { label: 'Total Debt', value: fmt(globalStats.totalDebt ?? 0n), icon: '🔴' },
-                        { label: 'Net Position', value: fmt(globalStats.netPosition ?? 0n), icon: '⚖️' },
+                        { label: 'Total Entities', value: globalStats.firmCount, icon: '🏢' },
+                        { label: 'Total Credits', value: fmt(globalStats.activeCredits), icon: '🟢' },
+                        { label: 'Total Debt', value: fmt(globalStats.activeDebt), icon: '🔴' },
+                        { label: 'Net Position', value: signedNet(globalStats.activeCredits - globalStats.activeDebt), icon: '⚖️' },
                     ].map(({ label, value, icon }, idx) => (
                         <motion.div
                             key={label}
@@ -147,7 +157,7 @@ function BusinessRegistry() {
                                     <AnimatePresence mode='popLayout'>
                                         {page_firms.map((firm, idx) => {
                                             const net = firm.net ?? (firm.credits - firm.debt)
-                                            const isNetNeg = net <= 0n
+                                            const { label, badge } = netStatus(net)
                                             return (
                                                 <motion.tr
                                                     key={firm.address}
@@ -171,12 +181,12 @@ function BusinessRegistry() {
                                                     <td style={{ ...s.td, color: 'var(--obs-red)', fontWeight: 700, fontFamily: 'monospace' }}>
                                                         {fmt(firm.debt)}
                                                     </td>
-                                                    <td style={{ ...s.td, fontFamily: 'monospace', fontWeight: 700, color: isNetNeg ? 'var(--obs-green)' : 'var(--obs-red)' }}>
-                                                        {net >= 0n ? '+' : ''}{fmt(net)}
+                                                    <td style={{ ...s.td, fontFamily: 'monospace', fontWeight: 700, color: badge.color }}>
+                                                        {signedNet(net)}
                                                     </td>
                                                     <td style={s.td}>
-                                                        <span style={isNetNeg ? s.badgeGreen : s.badgeRed}>
-                                                            {isNetNeg ? '🟢 Net-Negative' : '🔴 Net-Emitter'}
+                                                        <span style={badge}>
+                                                            {label}
                                                         </span>
                                                     </td>
                                                 </motion.tr>
@@ -210,7 +220,6 @@ function BusinessRegistry() {
 function ValidationQueue({ token }) {
     const [requests, setRequests] = useState([])
     const [loading, setLoading] = useState(false)
-    const [fetched, setFetched] = useState(false)
     const [error, setError] = useState(null)
     const [actions, setActions] = useState({})
 
@@ -220,20 +229,20 @@ function ValidationQueue({ token }) {
         setLoading(true)
         setError(null)
         try {
-            const res = await fetch(`${BACKEND_URL}/api/requests/pending`, { headers: authHeader })
+            const res = await fetch(`${BACKEND_URL}/api/requests/pending`, { headers: { Authorization: `Bearer ${token}` } })
             const json = await res.json()
             if (!json.success) throw new Error(json.error)
             setRequests(json.requests)
-            setFetched(true)
         } catch (err) {
             setError(err.message)
         } finally {
             setLoading(false)
         }
-    }, [token])  // eslint-disable-line react-hooks/exhaustive-deps
+    }, [token])
 
-    // Lazy-load on first render
-    if (!fetched && !loading) fetchPending()
+    useEffect(() => {
+        if (token) fetchPending()
+    }, [token, fetchPending])
 
     async function handleApprove(id) {
         setActions(prev => ({ ...prev, [id]: { state: 'approving' } }))
@@ -296,7 +305,7 @@ function ValidationQueue({ token }) {
                         whileTap={{ scale: 0.95 }}
                         style={s.iconBtn}
                         onClick={fetchPending}
-                        disabled={loading}
+                        disabled={!token || loading}
                     >
                         {loading ? '⟳ Loading…' : '↻ Refresh'}
                     </motion.button>
@@ -431,7 +440,7 @@ export default function AdminDashboard({ token }) {
             </div>
 
             <BusinessRegistry />
-            <ValidationQueue token={token} />
+            <ValidationQueue key={token} token={token} />
         </motion.div>
     )
 }
@@ -596,6 +605,12 @@ const s = {
         padding: '0.18rem 0.6rem', borderRadius: '9999px',
         background: 'var(--obs-green-dim)', color: 'var(--obs-green)',
         border: '1px solid rgba(16,185,129,0.25)',
+    },
+    badgeNeutral: {
+        display: 'inline-block', fontSize: '0.7rem', fontWeight: 700,
+        padding: '0.18rem 0.6rem', borderRadius: '9999px',
+        background: 'var(--obs-surface-2)', color: 'var(--obs-text-2)',
+        border: '1px solid var(--obs-border)',
     },
     badgeRed: {
         display: 'inline-block', fontSize: '0.7rem', fontWeight: 700,

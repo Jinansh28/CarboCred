@@ -85,7 +85,7 @@
 
 ## Milestone 3: Frontend Bug Fixes, ESLint & Core UX Coherence (`P1`)
 
-- [ ] **M3.1 — Fix `AdminDashboard` Stats, Inverted Net Signs & Render Side Effects** *(Refs: C-07, B-08, P1-2)*
+- [x] **M3.1 — Fix `AdminDashboard` Stats, Inverted Net Signs & Render Side Effects** *(Refs: C-07, B-08, P1-2)*
   - **Steps:**
     1. In `frontend/src/pages/AdminDashboard.jsx`:
        - Fix L90–93 to read `globalStats.firmCount`, `globalStats.activeCredits`, `globalStats.activeDebt`, and `globalStats.activeCredits - globalStats.activeDebt`.

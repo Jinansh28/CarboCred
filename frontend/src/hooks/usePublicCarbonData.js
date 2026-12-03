@@ -1,7 +1,7 @@
 /**
  * hooks/usePublicCarbonData.js
  *
- * Fetches all firms + balances + recent events directly from the chain.
+ * Fetches all firms + balances + token history directly from the chain.
  * NO wallet connection required — uses a plain public HTTP RPC.
  * Auto-refreshes every 30 seconds.
  */
@@ -10,9 +10,9 @@ import { useState, useEffect, useCallback } from 'react'
 import { createPublicClient, http } from 'viem'
 import { hardhat } from 'viem/chains'
 import {
-    getAllParticipatingAddresses,
+    getParticipatingAddresses,
     getFirmBalance,
-    getRecentTransfers,
+    getAllTokenEvents,
     computeGlobalStats,
 } from '../utils/blockchainReader'
 import { hashAccountId } from '../utils/hashAccountId'
@@ -34,7 +34,6 @@ const publicClient = createPublicClient({
  * @returns {{
  *   firms: Array<{ address: string, credits: bigint, debt: bigint, net: bigint, lastBlock: bigint|null }>,
  *   globalStats: object | null,
- *   recentEvents: Array,
  *   loading: boolean,
  *   error: string | null,
  *   lastRefresh: Date | null,
@@ -62,7 +61,8 @@ export function usePublicCarbonData() {
 
         try {
             // 1. Discover all participating addresses from events
-            const addresses = await getAllParticipatingAddresses(publicClient, TOKEN_ADDR)
+            const allEvents = await getAllTokenEvents(publicClient, TOKEN_ADDR)
+            const addresses = getParticipatingAddresses(allEvents)
 
             // 2. Fetch balances in parallel
             const balances = await Promise.all(
@@ -71,19 +71,16 @@ export function usePublicCarbonData() {
                 )
             )
 
-            // 3. Fetch recent events (for activity feed + stats)
-            const events = await getRecentTransfers(publicClient, TOKEN_ADDR, 50)
-
-            // 4. Enrich firms with last-seen block from events
+            // Events are newest first, so the first occurrence is the latest activity.
             const lastBlockMap = new Map()
-            for (const ev of events) {
-                const a = ev.entity?.toLowerCase()
-                if (!a) continue
-                if (!lastBlockMap.has(a) || ev.blockNumber > lastBlockMap.get(a))
-                    lastBlockMap.set(a, ev.blockNumber)
+            for (const event of allEvents) {
+                for (const address of [event.entity, event.buyer]) {
+                    const key = address?.toLowerCase()
+                    if (key && !lastBlockMap.has(key)) lastBlockMap.set(key, event.blockNumber)
+                }
             }
 
-            // 4.5 Fetch business names via hashed IDs
+            // 4. Fetch business names via hashed IDs
             const profileMap = new Map()
             await Promise.all(
                 addresses.map(async (addr) => {
@@ -107,7 +104,7 @@ export function usePublicCarbonData() {
             }))
 
             // 5. Global stats
-            const stats = computeGlobalStats(addresses, balances, events)
+            const stats = computeGlobalStats(addresses, balances, allEvents)
 
             setFirms(enriched)
             setGlobalStats(stats)
