@@ -8,17 +8,34 @@
 import React, { useState, useMemo } from 'react';
 
 const TYPE_COLORS = {
-    RECEIVED: 'tx-badge-RECEIVED',
-    SENT: 'tx-badge-SENT',
+    BUY: 'tx-badge-BUY',
+    SELL: 'tx-badge-SELL',
+    DEBT: 'tx-badge-DEBT',
+    TRANSFER: 'tx-badge-TRANSFER',
     MINT: 'tx-badge-MINT',
     RETIRE: 'tx-badge-RETIRE',
-    TRADE: 'tx-badge-TRADE',
 };
 
 function shortenAddr(addr) {
     if (!addr) return '—';
     if (addr.startsWith('0x')) return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
     return addr; // in case of "Emissions" or "Offset" string
+}
+
+function getTxExplorerUrl(hash, chainId = import.meta.env.VITE_CHAIN_ID) {
+    if (String(chainId) === '11155111') return `https://sepolia.etherscan.io/tx/${hash}`;
+    if (String(chainId) === '1') return `https://etherscan.io/tx/${hash}`;
+    return null;
+}
+
+function TransactionHash({ hash }) {
+    const url = getTxExplorerUrl(hash);
+    if (!url) return <span title={hash}>{shortenAddr(hash)}</span>;
+    return (
+        <a href={url} target="_blank" rel="noopener noreferrer" className="tx-link" title="View on Explorer">
+            {shortenAddr(hash)} ↗
+        </a>
+    );
 }
 
 function SortIcon({ dir }) {
@@ -118,26 +135,19 @@ export function UserTransactionTable({ transactions, loading }) {
                             <tr key={tx.id} className="tx-tr">
                                 <td className="tx-td">
                                     <span className={`tx-badge ${TYPE_COLORS[tx.type] || 'tx-badge-DEFAULT'}`}>
-                                        {tx.type}
+                                        {tx.type}{tx.type === 'TRANSFER' && ` · ${tx.direction}`}
                                     </span>
                                 </td>
                                 <td className="tx-td tx-mono-sm" style={{ fontWeight: 500 }}>
                                     {tx.amount.toString()}
+                                    {tx.retiredAmount > 0n && <small> ({tx.retiredAmount.toString()} retired)</small>}
                                 </td>
                                 <td className="tx-td tx-mono-sm">
                                     {shortenAddr(tx.counterparty)}
                                 </td>
                                 <td className="tx-td tx-mono-sm" style={{ color: '#94a3b8' }}>
                                     <div className="tx-hash-wrap">
-                                        <a
-                                            href={`https://sepolia.etherscan.io/tx/${tx.txHash}`}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="tx-link"
-                                            title="View on Explorer"
-                                        >
-                                            {shortenAddr(tx.txHash)} ↗
-                                        </a>
+                                        <TransactionHash hash={tx.txHash} />
                                         <button
                                             onClick={() => navigator.clipboard.writeText(tx.txHash)}
                                             className="tx-copy-btn"

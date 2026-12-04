@@ -264,13 +264,13 @@
     letter-spacing: 0.02em;
 }
 
-.tx-badge-RECEIVED {
+.tx-badge-BUY {
     background: rgba(59, 130, 246, 0.1);
     color: #93c5fd;
     border-color: rgba(59, 130, 246, 0.25);
 }
 
-.tx-badge-SENT {
+.tx-badge-SELL {
     background: rgba(249, 115, 22, 0.1);
     color: #fdba74;
     border-color: rgba(249, 115, 22, 0.25);
@@ -288,7 +288,13 @@
     border-color: rgba(168, 85, 247, 0.25);
 }
 
-.tx-badge-TRADE {
+.tx-badge-DEBT {
+    background: var(--obs-red-dim);
+    color: var(--obs-red);
+    border-color: rgba(248, 113, 113, 0.25);
+}
+
+.tx-badge-TRANSFER {
     background: rgba(250, 204, 21, 0.07);
     color: #fcd34d;
     border-color: rgba(161, 98, 7, 0.3);

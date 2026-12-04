@@ -5,17 +5,18 @@
  * Uses viem public client, parsing raw logs with transactionParser.
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useAccount } from 'wagmi';
 import { createPublicClient, http, parseAbiItem } from 'viem';
 import { hardhat } from 'viem/chains';
-import { normalizeTransactions } from '../utils/transactionParser';
+import { computeTransactionSummary, normalizeTransactions } from '../utils/transactionParser';
 
 const RPC_URL = import.meta.env.VITE_RPC_URL ?? 'http://127.0.0.1:8545';
 const TOKEN_ADDR = /** @type {`0x${string}`} */ (
     import.meta.env.VITE_CARBON_CREDIT_TOKEN_ADDRESS ?? '0x0'
 );
 const REFRESH_INTERVAL_MS = 30_000;
+const MARKETPLACE_ADDR = import.meta.env.VITE_MARKETPLACE_ADDRESS ?? '0x0';
 const BLOCK_CHUNK = 2000n;
 
 // Initialize a generic read-only client
@@ -27,9 +28,12 @@ const publicClient = createPublicClient({
 // Event Signatures
 const CREDITS_AWARDED_ABI = parseAbiItem('event CreditsAwarded(address indexed entity, uint256 amount, string reason)');
 const DEBT_RECORDED_ABI = parseAbiItem('event DebtRecorded(address indexed entity, uint256 amount, string reason)');
+const CREDITS_RETIRED_ABI = parseAbiItem('event CreditsRetired(address indexed entity, uint256 amount)');
 const DEBT_CLEARED_ABI = parseAbiItem('event DebtCleared(address indexed entity, uint256 amount)');
 const BALANCE_UPDATED_ABI = parseAbiItem('event BalanceUpdated(address indexed seller, address indexed buyer, uint256 amount, uint256 sellerCreditBalance, uint256 buyerCreditBalance)');
 const TRANSFER_SINGLE_ABI = parseAbiItem('event TransferSingle(address indexed operator, address indexed from, address indexed to, uint256 id, uint256 value)');
+
+const TRANSFER_BATCH_ABI = parseAbiItem('event TransferBatch(address indexed operator, address indexed from, address indexed to, uint256[] ids, uint256[] values)');
 
 async function withRetry(fn, times = 3) {
     let lastErr;
@@ -46,8 +50,7 @@ async function withRetry(fn, times = 3) {
 /**
  * Fetch logs in chunks to avoid RPC limits
  */
-async function getLogsInChunks(client, params) {
-    const latest = await client.getBlockNumber();
+async function getLogsInChunks(client, latest, params) {
     const allLogs = [];
     // Assuming a reasonably recent deployment block to save time, defaulting to 0 for local hardhat
     const fromBlock = params.fromBlock || 0n;
@@ -66,7 +69,7 @@ export function useUserTransactions() {
     const { address, isConnected } = useAccount();
 
     const [transactions, setTransactions] = useState([]);
-    const [summary, setSummary] = useState({ totalReceived: 0n, totalSent: 0n, totalMinted: 0n, totalRetired: 0n });
+    const summary = useMemo(() => computeTransactionSummary(transactions), [transactions]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
     const [tick, setTick] = useState(0);
@@ -84,22 +87,22 @@ export function useUserTransactions() {
         try {
             // 1. Fetch relevant logs in parallel using Promise.all
             // Note: We use indexed arguments to filter efficiently at the RPC level.
-            const [
-                awards, debts, clears, sales, purchases, transfersFrom, transfersTo
-            ] = await Promise.all([
-                getLogsInChunks(publicClient, { address: TOKEN_ADDR, event: CREDITS_AWARDED_ABI, args: { entity: address } }),
-                getLogsInChunks(publicClient, { address: TOKEN_ADDR, event: DEBT_RECORDED_ABI, args: { entity: address } }),
-                getLogsInChunks(publicClient, { address: TOKEN_ADDR, event: DEBT_CLEARED_ABI, args: { entity: address } }),
-                getLogsInChunks(publicClient, { address: TOKEN_ADDR, event: BALANCE_UPDATED_ABI, args: { seller: address } }),
-                getLogsInChunks(publicClient, { address: TOKEN_ADDR, event: BALANCE_UPDATED_ABI, args: { buyer: address } }),
-                getLogsInChunks(publicClient, { address: TOKEN_ADDR, event: TRANSFER_SINGLE_ABI, args: { from: address } }),
-                getLogsInChunks(publicClient, { address: TOKEN_ADDR, event: TRANSFER_SINGLE_ABI, args: { to: address } }),
+            const latest = await publicClient.getBlockNumber();
+            const logGroups = await Promise.all([
+                getLogsInChunks(publicClient, latest, { address: TOKEN_ADDR, event: CREDITS_AWARDED_ABI, args: { entity: address } }),
+                getLogsInChunks(publicClient, latest, { address: TOKEN_ADDR, event: DEBT_RECORDED_ABI, args: { entity: address } }),
+                getLogsInChunks(publicClient, latest, { address: TOKEN_ADDR, event: CREDITS_RETIRED_ABI, args: { entity: address } }),
+                getLogsInChunks(publicClient, latest, { address: TOKEN_ADDR, event: DEBT_CLEARED_ABI, args: { entity: address } }),
+                getLogsInChunks(publicClient, latest, { address: TOKEN_ADDR, event: BALANCE_UPDATED_ABI, args: { seller: address } }),
+                getLogsInChunks(publicClient, latest, { address: TOKEN_ADDR, event: BALANCE_UPDATED_ABI, args: { buyer: address } }),
+                getLogsInChunks(publicClient, latest, { address: TOKEN_ADDR, event: TRANSFER_SINGLE_ABI, args: { from: address } }),
+                getLogsInChunks(publicClient, latest, { address: TOKEN_ADDR, event: TRANSFER_SINGLE_ABI, args: { to: address } }),
+                getLogsInChunks(publicClient, latest, { address: TOKEN_ADDR, event: TRANSFER_BATCH_ABI, args: { from: address } }),
+                getLogsInChunks(publicClient, latest, { address: TOKEN_ADDR, event: TRANSFER_BATCH_ABI, args: { to: address } }),
             ]);
 
             // 2. Combine all raw logs
-            const allLogs = [
-                ...awards, ...debts, ...clears, ...sales, ...purchases, ...transfersFrom, ...transfersTo
-            ];
+            const allLogs = logGroups.flat();
 
             // 3. Deduplicate by unique id (txHash-logIndex)
             const uniqueMap = new Map();
@@ -113,7 +116,7 @@ export function useUserTransactions() {
             const uniqueLogs = Array.from(uniqueMap.values());
 
             // 4. Normalize and sort
-            const txs = normalizeTransactions(uniqueLogs, address);
+            const txs = normalizeTransactions(uniqueLogs, address, { marketplaceAddress: MARKETPLACE_ADDR });
 
             // Sort newest first
             txs.sort((a, b) => Number(b.blockNumber - a.blockNumber));
@@ -142,24 +145,7 @@ export function useUserTransactions() {
                 tx.timestamp = blockCache.get(tx.blockNumber) || null;
             });
 
-            // 6. Compute Summary
-            const sum = { totalReceived: 0n, totalSent: 0n, totalMinted: 0n, totalRetired: 0n };
-            txs.forEach(tx => {
-                if (tx.type === 'MINT') sum.totalMinted += tx.amount;
-                if (tx.type === 'RETIRE' || tx.eventName === 'DebtCleared') sum.totalRetired += tx.amount;
-                if (tx.type === 'RECEIVED') sum.totalReceived += tx.amount;
-                if (tx.type === 'SENT') sum.totalSent += tx.amount;
-                if (tx.type === 'TRADE') {
-                    // Note: our normalization sets counterparty based on role.
-                    // If we are seller (buyer is counterparty), we SENT credits
-                    // If we are buyer (seller is counterparty), we RECEIVED credits
-                    // We'll infer from context or keep it simple.
-                    // For a true sum, Trades add to sent/received.
-                }
-            });
-
             setTransactions(txs);
-            setSummary(sum);
         } catch (err) {
             console.error('[useUserTransactions]', err);
             setError(err.message || 'Failed to fetch transaction history');

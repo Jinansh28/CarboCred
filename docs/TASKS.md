@@ -96,7 +96,7 @@
   - **Acceptance Criteria:** Admin dashboard cards show live totals; positive net entities render green everywhere.
   - **Verification:** Component test asserting `+100` net renders green badge and non-zero stat cards.
 
-- [ ] **M3.2 — Fix `UserTransactions` Event Duplication & Explorer Links** *(Refs: C-08, P1-3)*
+- [x] **M3.2 — Fix `UserTransactions` Event Duplication & Explorer Links** *(Refs: C-08, P1-3)*
   - **Steps:**
     1. In `frontend/src/hooks/useUserTransactions.js` & `frontend/src/utils/transactionParser.js`:
        - Stop double-counting overlapping `TransferSingle` + custom events in the same transaction (`CreditsAwarded`, `DebtRecorded`, `DebtCleared`, `CreditsRetired`, `BalanceUpdated`).
