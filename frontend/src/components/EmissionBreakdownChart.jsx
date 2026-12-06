@@ -42,7 +42,7 @@ export function EmissionBreakdownChart({ breakdown }) {
                             ))}
                         </Pie>
                         <Tooltip
-                            formatter={(value) => `${value} tCO₂e`}
+                            formatter={(value) => `${value} kg CO₂e`}
                             contentStyle={{ backgroundColor: '#1e293b', borderColor: '#334155', color: '#f8fafc', borderRadius: '8px' }}
                             itemStyle={{ color: '#e2e8f0' }}
                         />

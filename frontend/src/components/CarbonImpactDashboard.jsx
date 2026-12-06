@@ -1,12 +1,14 @@
-import React, { useState } from 'react';
+import { useId, useState } from 'react';
 import { useCarbonAnalytics } from '../hooks/useCarbonAnalytics';
+import { useUserTransactions } from '../hooks/useUserTransactions';
 import { EmissionBreakdownChart } from './EmissionBreakdownChart';
 import { NetZeroGauge } from './NetZeroGauge';
 import { CarbonTrendChart } from './CarbonTrendChart';
 import '../styles/analytics.css';
 
 export function CarbonImpactDashboard() {
-    const { metrics, inputs, updateInputs, loading, error, refresh } = useCarbonAnalytics();
+    const { metrics, inputs, updateInputs, resetSimulator, loading, error, refresh } = useCarbonAnalytics();
+    const history = useUserTransactions();
     const [isEditing, setIsEditing] = useState(false);
 
     if (loading && !metrics) {
@@ -34,13 +36,17 @@ export function CarbonImpactDashboard() {
         );
     }
 
+    if (!metrics) return <div className="ca-chart-empty">On-chain position unavailable.</div>;
+    const chainNet = metrics.totals.creditsOwned - metrics.breakdown.onChainDebt;
+    const hasScenario = Object.values(inputs).some(value => Number(value) > 0);
+
     return (
         <div className="ca-dashboard">
             {/* Header & Controls */}
             <div className="ca-header">
                 <div>
                     <h2 className="ca-title">Carbon Impact Analytics</h2>
-                    <p className="ca-subtitle">Real-time footprint merged with on-chain credit balances.</p>
+                    <p className="ca-subtitle">Wallet balances and cumulative on-chain activity.</p>
                 </div>
 
                 <div className="ca-controls">
@@ -48,10 +54,10 @@ export function CarbonImpactDashboard() {
                         onClick={() => setIsEditing(!isEditing)}
                         className="btn btn-outline text-sm"
                     >
-                        {isEditing ? 'Close Input Editor' : 'Edit Infrastructure Data'}
+                        {isEditing ? 'Close Simulator' : 'Open What-If Simulator'}
                     </button>
                     <button
-                        onClick={refresh}
+                        onClick={() => { refresh(); history.refresh(); }}
                         disabled={loading}
                         className="btn btn-primary text-sm flex items-center gap-2"
                     >
@@ -63,7 +69,9 @@ export function CarbonImpactDashboard() {
             {/* Input Editor Panel (Collapsible) */}
             {isEditing && (
                 <div className="ca-editor-panel">
-                    <h3 className="ca-editor-title">Infrastructure Telemetry Inputs</h3>
+                    <h3 className="ca-editor-title">What-If Scenario Simulator</h3>
+                    <p>Inputs start at 0. Changes preview a hypothetical footprint locally and are never saved on-chain.</p>
+                    <button className="btn btn-outline text-sm" onClick={resetSimulator}>Reset to 0</button>
                     <div className="ca-editor-grid">
                         <InputGroup
                             label="Electricity (kWh/mo)"
@@ -76,9 +84,9 @@ export function CarbonImpactDashboard() {
                             onChange={(e) => updateInputs({ waterKL: e.target.value })}
                         />
                         <InputGroup
-                            label="Direct Scope 1 (tCO2e)"
-                            value={inputs.directCO2Tons}
-                            onChange={(e) => updateInputs({ directCO2Tons: e.target.value })}
+                            label="Direct Scope 1 (kg CO₂e)"
+                            value={inputs.directCO2Kg}
+                            onChange={(e) => updateInputs({ directCO2Kg: e.target.value })}
                         />
                         <InputGroup
                             label="Physical Trees Planted"
@@ -91,14 +99,20 @@ export function CarbonImpactDashboard() {
 
             {/* Top Stat Cards */}
             <div className="ca-stats-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
-                <StatCard title="On-Chain Debt" value={metrics.breakdown.onChainDebt} unit="tCO₂e" color="ca-text-red" />
-                <StatCard title="Gross Emissions" value={metrics.totals.emissions} unit="tCO₂e" color="ca-text-red" />
-                <StatCard title="Physical Removals" value={metrics.totals.removals} unit="tCO₂e" color="ca-text-blue" />
-                <StatCard title="Credits Owned" value={metrics.totals.creditsOwned} unit="CT" color="ca-text-green" />
+                <StatCard title="On-Chain Debt" value={metrics.breakdown.onChainDebt} unit="kg CO₂e" color="ca-text-red" />
+                <StatCard title="On-Chain Net Position" value={chainNet} unit="kg CO₂e"
+                    color={chainNet > 0 ? 'ca-text-green' : chainNet < 0 ? 'ca-text-red' : ''} />
+                <StatCard title="Credits Owned" value={metrics.totals.creditsOwned} unit="kg CO₂e" color="ca-text-green" />
+            </div>
+
+            <h3 className="ca-chart-title">{hasScenario ? 'What-If Scenario Projection' : 'Current Footprint'}</h3>
+            <div className="ca-stats-grid">
+                <StatCard title="Gross Emissions" value={metrics.totals.emissions} unit="kg CO₂e" color="ca-text-red" />
+                <StatCard title="Physical Removals" value={metrics.totals.removals} unit="kg CO₂e" color="ca-text-blue" />
                 <StatCard
-                    title="Net Position"
+                    title="Net Emissions"
                     value={metrics.position.netCO2}
-                    unit="tCO₂e"
+                    unit="kg CO₂e"
                     color={metrics.position.netCO2 > 0 ? "ca-text-yellow" : "ca-text-green"}
                 />
             </div>
@@ -112,7 +126,8 @@ export function CarbonImpactDashboard() {
             {/* Bottom Row: Trends and Insights */}
             <div className="ca-charts-grid-3">
                 <div>
-                    <CarbonTrendChart currentMetrics={metrics} />
+                    <CarbonTrendChart transactions={history.balanceLogs} address={history.address}
+                        loading={history.loading} error={history.error} />
                 </div>
 
                 <div>
@@ -131,20 +146,20 @@ export function CarbonImpactDashboard() {
 
                             <InsightRow
                                 label="Carbon Deficit"
-                                value={`${metrics.position.carbonDeficit} tCO₂e`}
+                                value={`${metrics.position.carbonDeficit} kg CO₂e`}
                                 critical={metrics.position.carbonDeficit > 0}
                             />
 
                             <InsightRow
                                 label="Carbon Surplus"
-                                value={`${metrics.position.carbonSurplus} tCO₂e`}
+                                value={`${metrics.position.carbonSurplus} kg CO₂e`}
                                 good={metrics.position.carbonSurplus > 0}
                             />
                         </div>
 
                         {metrics.position.carbonDeficit > 0 && (
                             <div className="ca-recommendation">
-                                <strong>Recommendation:</strong> Purchase {Math.ceil(metrics.position.carbonDeficit)} more Carbon Credits from the marketplace to achieve Net Zero status.
+                                <strong>Recommendation:</strong> Offset the {metrics.position.carbonDeficit} kg CO₂e deficit with {Math.ceil(metrics.position.carbonDeficit)} credits.
                             </div>
                         )}
                     </div>
@@ -168,10 +183,13 @@ function StatCard({ title, value, unit, color }) {
 }
 
 function InputGroup({ label, value, onChange }) {
+    const id = useId();
     return (
         <div className="ca-input-group">
-            <label className="ca-input-label">{label}</label>
+            <label className="ca-input-label" htmlFor={id}>{label}</label>
             <input
+                id={id}
+                min="0"
                 type="number"
                 value={value}
                 onChange={onChange}

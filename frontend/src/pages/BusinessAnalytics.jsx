@@ -12,7 +12,7 @@ import { CarbonImpactDashboard } from '../components/CarbonImpactDashboard'
 import { SpotlightCard } from '../components/SpotlightCard'
 
 export default function BusinessAnalytics() {
-    const { isConnected } = useAccount()
+    const { address, isConnected } = useAccount()
 
     if (!isConnected) {
         return (
@@ -51,7 +51,7 @@ export default function BusinessAnalytics() {
                     <h1 style={s.heroTitle}>Your Carbon Impact Dashboard</h1>
                     <p style={s.heroSub}>
                         Track your organisation's real-time carbon credits, debt position, and net environmental impact.
-                        Every data point here represents verified, on-chain activity — tamper-proof and transparent.
+                        Explore your wallet history or use the optional simulator to estimate a change in footprint.
                     </p>
                 </motion.div>
                 <motion.img
@@ -71,7 +71,7 @@ export default function BusinessAnalytics() {
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.3 }}
             >
-                <CarbonImpactDashboard />
+                <CarbonImpactDashboard key={address} />
             </motion.div>
 
             {/* ── Explanatory Sections ──────────────────────────────────────── */}
@@ -85,10 +85,10 @@ export default function BusinessAnalytics() {
                 }}
             >
                 {[
-                    { icon: '🌱', title: 'What are Carbon Credits?', text: 'Each credit represents 1 tonne of CO₂ equivalent that your organisation has demonstrably reduced or removed from the atmosphere — for example through renewable energy use, reforestation, or efficiency upgrades. Credits are minted as ERC-1155 tokens (Token ID 0) after admin verification.' },
+                    { icon: '🌱', title: 'What are Carbon Credits?', text: 'Each credit represents 1 kg of CO₂ equivalent that your organisation has demonstrably reduced or removed from the atmosphere — for example through renewable energy use, reforestation, or efficiency upgrades. Credits are minted as ERC-1155 tokens (Token ID 0) after admin verification.' },
                     { icon: '🏭', title: 'What is Carbon Debt?', text: 'Debt units represent verified carbon emissions your entity has reported — industrial processes, transport, energy consumption, etc. Debt is minted as ERC-1155 Token ID 1. To reach net-zero, you must retire enough credits to offset your outstanding debt balance.' },
-                    { icon: '⚖️', title: 'Understanding Net Position', text: 'Your Net Position = Credits − Debt. A <strong style="color: var(--obs-green)">negative (green) net</strong> means you\'ve reduced more than you\'ve emitted. A <strong style="color: var(--obs-red)">positive (red) net</strong> means you\'re a net emitter and can purchase credits to offset.' },
-                    { icon: '📈', title: 'Reading Your Trend Chart', text: 'The trend chart tracks cumulative credit and debt balances over time, derived from on-chain transfer events. Upward credit movement indicates active reduction submissions; rising debt means ongoing emission submissions pending offset.' }
+                    { icon: '⚖️', title: 'Understanding Net Position', text: 'Your Net Position = Credits − Debt. A <strong style="color: var(--obs-green)">positive (green) net</strong> means you\'ve reduced more than you\'ve emitted. A <strong style="color: var(--obs-red)">negative (red) net</strong> means you\'re a net emitter and can purchase credits to offset.' },
+                    { icon: '📈', title: 'Reading Your Trend Chart', text: 'The trend chart tracks cumulative credit and debt balances over time, derived from on-chain transfer events. Credits can increase through awards, purchases, or incoming transfers. The net line shows credits minus outstanding debt.' }
                 ].map((item, idx) => (
                     <motion.div
                         key={idx}

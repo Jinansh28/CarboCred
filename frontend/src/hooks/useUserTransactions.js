@@ -68,7 +68,8 @@ async function getLogsInChunks(client, latest, params) {
 export function useUserTransactions() {
     const { address, isConnected } = useAccount();
 
-    const [transactions, setTransactions] = useState([]);
+    const [history, setHistory] = useState({ transactions: [], balanceLogs: [] });
+    const { transactions, balanceLogs } = history;
     const summary = useMemo(() => computeTransactionSummary(transactions), [transactions]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
@@ -76,7 +77,7 @@ export function useUserTransactions() {
 
     const fetchTransactions = useCallback(async () => {
         if (!isConnected || !address || TOKEN_ADDR === '0x0') {
-            setTransactions([]);
+            setHistory({ transactions: [], balanceLogs: [] });
             setLoading(false);
             return;
         }
@@ -121,11 +122,9 @@ export function useUserTransactions() {
             // Sort newest first
             txs.sort((a, b) => Number(b.blockNumber - a.blockNumber));
 
-            // 5. Fetch timestamps for the blocks (optional but improves UX)
-            // To keep it performant, we only fetch timestamps for the unique block numbers in the visible/recent set,
-            // or we can just fetch them all if there aren't too many.
-            // For a hackathon, let's fetch timestamps for all unique blocks present.
-            const blockNumbers = [...new Set(txs.map(tx => tx.blockNumber))];
+            // Balance history includes burns and transfers without a custom action event.
+            const transfers = uniqueLogs.filter(log => log.eventName === 'TransferSingle' || log.eventName === 'TransferBatch');
+            const blockNumbers = [...new Set(uniqueLogs.map(log => log.blockNumber))];
             const blockCache = new Map();
 
             // Batch fetch timestamps
@@ -135,17 +134,20 @@ export function useUserTransactions() {
                         const block = await publicClient.getBlock({ blockNumber: bn });
                         blockCache.set(bn, Number(block.timestamp) * 1000); // ms
                     } catch {
-                        blockCache.set(bn, Date.now()); // fallback
+                        blockCache.set(bn, null);
                     }
                 })
             );
 
             // Hydrate timestamps
             txs.forEach(tx => {
-                tx.timestamp = blockCache.get(tx.blockNumber) || null;
+                tx.timestamp = blockCache.get(tx.blockNumber) ?? null;
             });
 
-            setTransactions(txs);
+            setHistory({
+                transactions: txs,
+                balanceLogs: transfers.map(log => ({ ...log, timestamp: blockCache.get(log.blockNumber) })),
+            });
         } catch (err) {
             console.error('[useUserTransactions]', err);
             setError(err.message || 'Failed to fetch transaction history');
@@ -167,5 +169,5 @@ export function useUserTransactions() {
 
     const refresh = useCallback(() => setTick(t => t + 1), []);
 
-    return { transactions, summary, loading, error, refresh };
+    return { transactions, balanceLogs, address, summary, loading, error, refresh };
 }

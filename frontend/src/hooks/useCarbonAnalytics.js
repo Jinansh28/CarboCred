@@ -5,18 +5,11 @@
  * user-provided infrastructure inputs through the carbon analytics engine.
  */
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback } from 'react';
 import { useAccount, useReadContract } from 'wagmi';
 import { computeCarbonAnalytics } from '../utils/carbonAnalyticsEngine';
 
-// Default mock inputs since we aren't storing telemetry in a DB.
-// In a real scenario, this would come from a backend or IoT integration.
-const DEFAULT_INPUTS = {
-    electricityKWh: 12500,  // Monthly usage
-    waterKL: 450,           // Monthly usage
-    directCO2Tons: 15,      // Direct scope 1
-    treesPlanted: 100       // Associated afforestation project
-};
+const DEFAULT_INPUTS = { electricityKWh: 0, waterKL: 0, directCO2Kg: 0, treesPlanted: 0 };
 
 const TOKEN_ADDR = /** @type {`0x${string}`} */ (
     import.meta.env.VITE_CARBON_CREDIT_TOKEN_ADDRESS ?? '0x0'
@@ -32,11 +25,6 @@ export function useCarbonAnalytics(customInputs = null) {
     // Manage dynamic user inputs for 'what-if' modeling
     const [inputs, setInputs] = useState(customInputs || DEFAULT_INPUTS);
 
-    // Core metrics state
-    const [metrics, setMetrics] = useState(null);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState(null);
-
     // Fetch credits directly from the blockchain
     const {
         data: positionData,
@@ -51,53 +39,10 @@ export function useCarbonAnalytics(customInputs = null) {
         query: { enabled: !!address && isConnected }
     });
 
-    // Recompute whenever inputs or blockchain data changes
-    const computeEngine = useCallback(() => {
-        if (!isConnected || !address) {
-            setMetrics(null);
-            setLoading(false);
-            return;
-        }
-
-        setLoading(true);
-        setError(null);
-
-        try {
-            // positionData is [credits, debt] from the contract
-            const creditsOwned = positionData ? positionData[0] : 0n;
-            const emissionsDebt = positionData ? positionData[1] : 0n;
-
-            // Re-run the deterministic engine safely
-            const computed = computeCarbonAnalytics({
-                ...inputs,
-                creditsOwned,
-                emissionsDebt
-            });
-
-            setMetrics(computed);
-
-            if (isContractError) {
-                // Non-fatal, metrics will just use 0 credits/debt
-                console.warn('[useCarbonAnalytics] Contract read error, defaulting on-chain tokens to 0.');
-            }
-        } catch (err) {
-            console.error('[useCarbonAnalytics] Engine Error:', err);
-            setError(err.message || 'Failed to compute carbon metrics');
-        } finally {
-            setLoading(false);
-        }
-    }, [inputs, positionData, isContractError, isConnected, address]);
-
-    // Attach to effect
-    useEffect(() => {
-        computeEngine();
-    }, [computeEngine]);
-
-    const refresh = useCallback(async () => {
-        setLoading(true);
-        await refetchPosition();
-        computeEngine();
-    }, [refetchPosition, computeEngine]);
+    const metrics = positionData && isConnected ? computeCarbonAnalytics({
+        ...inputs, creditsOwned: positionData[0], emissionsDebt: positionData[1],
+    }) : null;
+    const resetSimulator = () => setInputs(DEFAULT_INPUTS);
 
     const updateInputs = useCallback((newInputs) => {
         setInputs(prev => ({ ...prev, ...newInputs }));
@@ -107,8 +52,9 @@ export function useCarbonAnalytics(customInputs = null) {
         metrics,
         inputs,
         updateInputs,
-        loading: isContractLoading || loading,
-        error: error || (isContractError ? 'Failed to read on-chain balance' : null),
-        refresh
+        resetSimulator,
+        loading: isContractLoading,
+        error: isContractError ? 'Failed to read on-chain balance' : null,
+        refresh: refetchPosition
     };
 }

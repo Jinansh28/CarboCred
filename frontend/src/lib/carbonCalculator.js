@@ -1,7 +1,7 @@
 /**
  * lib/carbonCalculator.js
  *
- * Computes net carbon credits from activity inputs.
+ * Computes net carbon credits from activity inputs. One token represents 1 kg CO₂e.
  *
  * EMISSION factors (add to footprint):
  *   energyKwh       — conventional grid energy consumed     (0.82 kg CO₂/kWh)
@@ -20,16 +20,25 @@
  *   credits    = Math.max(0, Math.floor(net))   ← integer, never negative, never NaN
  */
 
+export function nonNegativeAmount(value) {
+    if (!['string', 'number', 'bigint'].includes(typeof value)) return 0
+    const amount = Number(value)
+    return Number.isFinite(amount) && amount > 0 ? amount : 0
+}
+
+export const GRID_KG_PER_KWH = 0.82
+export const TREE_KG_PER_YEAR = 20
+
 const EMISSION_FACTORS = {
-    energyKwh: 0.82,
+    energyKwh: GRID_KG_PER_KWH,
     carbonEmittedKg: 1.00,
     vehicleKm: 0.21,
 }
 
 const REDUCTION_FACTORS = {
     recycleKg: 0.5,
-    treesPlanted: 20.0,
-    cleanEnergyKwh: 0.82,
+    treesPlanted: TREE_KG_PER_YEAR,
+    cleanEnergyKwh: GRID_KG_PER_KWH,
 }
 
 /**
@@ -44,14 +53,12 @@ const REDUCTION_FACTORS = {
  * @returns {{ emissions: number, reductions: number, net: number, credits: number }}
  */
 export function calculateCredits(inputs = {}) {
-    const safe = (v) => (isFinite(v) && v >= 0 ? v : 0)
-
-    const energyKwh = safe(inputs.energyKwh)
-    const carbonEmittedKg = safe(inputs.carbonEmittedKg)
-    const vehicleKm = safe(inputs.vehicleKm)
-    const recycleKg = safe(inputs.recycleKg)
-    const treesPlanted = safe(inputs.treesPlanted)
-    const cleanEnergyKwh = safe(inputs.cleanEnergyKwh)
+    const energyKwh = nonNegativeAmount(inputs.energyKwh)
+    const carbonEmittedKg = nonNegativeAmount(inputs.carbonEmittedKg)
+    const vehicleKm = nonNegativeAmount(inputs.vehicleKm)
+    const recycleKg = nonNegativeAmount(inputs.recycleKg)
+    const treesPlanted = nonNegativeAmount(inputs.treesPlanted)
+    const cleanEnergyKwh = nonNegativeAmount(inputs.cleanEnergyKwh)
 
     const emissions = energyKwh * EMISSION_FACTORS.energyKwh
         + carbonEmittedKg * EMISSION_FACTORS.carbonEmittedKg

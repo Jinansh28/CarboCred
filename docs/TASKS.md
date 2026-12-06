@@ -106,7 +106,7 @@
   - **Acceptance Criteria:** 1 transaction produces 1 history row; summary metrics reconcile with wallet events.
   - **Verification:** Vitest unit test suite on `transactionParser.js` with multi-log tx fixtures.
 
-- [ ] **M3.3 — Align Carbon Units & Separate Real History from What-If Simulator** *(Refs: B-04, P1-4)*
+- [x] **M3.3 — Align Carbon Units & Separate Real History from What-If Simulator** *(Refs: B-04, P1-4)*
   - **Steps:**
     1. Standardize canonical unit (`1 token = 1 kg CO₂e`) across `carbonCalculator.js`, `carbonAnalyticsEngine.js`, and explanatory text in `BusinessAnalytics.jsx` (remove `1000×` mismatch and fix `BusinessAnalytics.jsx` L89 sign description).
     2. Build real time-bucketed credit/debt/net aggregation from on-chain events for `CarbonTrendChart.jsx` (removing synthetic `1 + i*0.05` mock loop).
