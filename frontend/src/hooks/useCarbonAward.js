@@ -2,26 +2,11 @@
  * hooks/useCarbonAward.js
  *
  * Posts carbon activity to the admin validation queue via POST /api/requests.
- * Attaches the JWT Authorization header so the protected route accepts the request.
+ * Attaches the JWT Authorization header via apiClient.
  */
 
 import { useState } from 'react'
-
-const BACKEND_URL = import.meta.env.VITE_BACKEND_URL ?? 'http://localhost:4000'
-
-async function postJSON(path, body, token) {
-    const res = await fetch(`${BACKEND_URL}${path}`, {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify(body),
-    })
-    const json = await res.json()
-    if (!res.ok || !json.success) throw new Error(json.error ?? `Server error ${res.status}`)
-    return json
-}
+import { apiPost } from '../lib/apiClient'
 
 export function useCarbonAward(token) {
     const [isSubmitting, setIsSubmitting] = useState(false)
@@ -34,15 +19,15 @@ export function useCarbonAward(token) {
      * @param {number} rawReductions  raw float offset points from calculator
      */
     async function submitActivity(walletAddress, rawEmissions, rawReductions) {
-        if (!walletAddress) { setError('Wallet not connected.'); return }
-        if (!token) { setError('Not authenticated. Please log in.'); return }
+        if (!walletAddress) { setError('Wallet not connected.'); return false }
+        if (!token) { setError('Not authenticated. Please log in.'); return false }
 
         const debtAmount = Math.max(0, Math.floor(rawEmissions))
         const creditAmount = Math.max(0, Math.floor(rawReductions))
 
         if (debtAmount === 0 && creditAmount === 0) {
             setError('Enter at least one non-zero value.')
-            return
+            return false
         }
 
         setIsSubmitting(true)
@@ -52,21 +37,21 @@ export function useCarbonAward(token) {
         try {
             const submissions = await Promise.allSettled([
                 creditAmount > 0
-                    ? postJSON('/api/requests', {
+                    ? apiPost('/api/requests', {
                         entityAddress: walletAddress,
                         type: 'CREDIT',
                         amount: creditAmount,
                         reason: 'Auto-calculated carbon offset',
-                    }, token)
+                    }, { token })
                     : Promise.resolve(null),
 
                 debtAmount > 0
-                    ? postJSON('/api/requests', {
+                    ? apiPost('/api/requests', {
                         entityAddress: walletAddress,
                         type: 'DEBT',
                         amount: debtAmount,
                         reason: 'Auto-calculated carbon emissions',
-                    }, token)
+                    }, { token })
                     : Promise.resolve(null),
             ])
 
@@ -79,9 +64,14 @@ export function useCarbonAward(token) {
             })
 
             if (errors.length) setError(errors.join(' · '))
-            if (requestIds.length) setResult({ requestIds })
+            if (requestIds.length) {
+                setResult({ requestIds })
+                return true
+            }
+            return false
         } catch (err) {
             setError(err.message ?? 'Network error — please try again.')
+            return false
         } finally {
             setIsSubmitting(false)
         }

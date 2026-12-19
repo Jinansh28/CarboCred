@@ -8,7 +8,8 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { createPublicClient, http } from 'viem'
-import { hardhat } from 'viem/chains'
+import { targetChain, rpcUrl } from '../lib/chainConfig'
+import { apiGet } from '../lib/apiClient'
 import {
     getParticipatingAddresses,
     getFirmBalance,
@@ -17,8 +18,6 @@ import {
 } from '../utils/blockchainReader'
 import { hashAccountId } from '../utils/hashAccountId'
 
-const RPC_URL = import.meta.env.VITE_RPC_URL ?? 'http://127.0.0.1:8545'
-const BACKEND_URL = import.meta.env.VITE_BACKEND_URL ?? 'http://localhost:4000'
 const TOKEN_ADDR = /** @type {`0x${string}`} */ (
     import.meta.env.VITE_CARBON_CREDIT_TOKEN_ADDRESS ?? '0x0'
 )
@@ -26,8 +25,8 @@ const REFRESH_MS = 30_000
 
 /** Singleton public client — read-only, no signer */
 const publicClient = createPublicClient({
-    chain: hardhat,
-    transport: http(RPC_URL),
+    chain: targetChain,
+    transport: http(rpcUrl),
 })
 
 /**
@@ -86,11 +85,8 @@ export function usePublicCarbonData() {
                 addresses.map(async (addr) => {
                     try {
                         const hash = await hashAccountId(addr)
-                        const res = await fetch(`${BACKEND_URL}/entity/profile/${hash}`)
-                        if (res.ok) {
-                            const data = await res.json()
-                            if (data.exists) profileMap.set(addr.toLowerCase(), data.businessName)
-                        }
+                        const data = await apiGet(`/entity/profile/${hash}`)
+                        if (data?.exists) profileMap.set(addr.toLowerCase(), data.businessName)
                     } catch {
                         // ignore errors to avoid breaking the dashboard if backend is down
                     }

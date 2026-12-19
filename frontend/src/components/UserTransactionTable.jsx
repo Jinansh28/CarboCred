@@ -6,6 +6,7 @@
  */
 
 import React, { useState, useMemo } from 'react';
+import { shortenAddr } from '../utils/formatters';
 
 const TYPE_COLORS = {
     BUY: 'tx-badge-BUY',
@@ -15,12 +16,6 @@ const TYPE_COLORS = {
     MINT: 'tx-badge-MINT',
     RETIRE: 'tx-badge-RETIRE',
 };
-
-function shortenAddr(addr) {
-    if (!addr) return '—';
-    if (addr.startsWith('0x')) return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
-    return addr; // in case of "Emissions" or "Offset" string
-}
 
 function getTxExplorerUrl(hash, chainId = import.meta.env.VITE_CHAIN_ID) {
     if (String(chainId) === '11155111') return `https://sepolia.etherscan.io/tx/${hash}`;

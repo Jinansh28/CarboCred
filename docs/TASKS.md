@@ -122,7 +122,7 @@
   - **Acceptance Criteria:** Non-CarboCred Ethereum transactions are rejected; CarboCred transactions show decoded event proof.
   - **Verification:** Unit tests for `useTxVerification` covering valid CarboCred tx, unrelated tx, reverted tx, and missing hash.
 
-- [ ] **M3.5 — Fix Marketplace Flow, Dynamic Chain Config, FeedItem & All 29 ESLint Errors** *(Refs: B-06, B-07, B-09, B-11, P1-6)*
+- [x] **M3.5 — Fix Marketplace Flow, Dynamic Chain Config, FeedItem & All 29 ESLint Errors** *(Refs: B-06, B-07, B-09, B-11, P1-6)*
   - **Steps:**
     1. Parameterize chain (`hardhat` vs `sepolia`) from `VITE_CHAIN_ID` in `wagmiConfig.js`, `App.jsx`, `usePublicCarbonData.js`, and `useUserTransactions.js`; share one `src/lib/apiClient.js` and `src/utils/formatters.js` (`shortenAddr`).
     2. In `App.jsx` & `useMarketplace.js`: read `availableNetCredits`, use `writeContractAsync` + `waitForTransactionReceipt` before clearing forms/invalidating queries (removing `setTimeout(..., 3000)`), and add a `"My Requests"` status view showing `GET /api/requests/mine`.

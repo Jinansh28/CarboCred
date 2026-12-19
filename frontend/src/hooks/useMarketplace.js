@@ -1,10 +1,12 @@
 /**
  * hooks/useMarketplace.js
- * Hooks for reading listings and writing list/buy/cancel transactions.
+ * Hooks for reading listings and writing list/buy/cancel transactions
+ * with receipt confirmation before resolving.
  */
-import { useReadContract, useWriteContract, useWaitForTransactionReceipt } from 'wagmi'
+import { useReadContract, useWriteContract, useWaitForTransactionReceipt, usePublicClient } from 'wagmi'
 import { parseEther } from 'viem'
 import { CONTRACT_ADDRESSES, CARBON_MARKETPLACE_ABI, ListingStatus } from '../lib/contracts'
+import { targetChainId } from '../lib/chainConfig'
 
 // ── Read: all active listings ─────────────────────────────────────────────
 
@@ -34,16 +36,21 @@ export function useActiveListings() {
 // ── Write: list credits ───────────────────────────────────────────────────
 
 export function useListCredits() {
-    const { writeContract, data: hash, isPending, error } = useWriteContract()
+    const publicClient = usePublicClient({ chainId: targetChainId })
+    const { writeContractAsync, data: hash, isPending, error } = useWriteContract()
     const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({ hash })
 
-    function listCredits(amount, pricePerCreditEth) {
-        writeContract({
+    async function listCredits(amount, pricePerCreditEth) {
+        const txHash = await writeContractAsync({
             address: CONTRACT_ADDRESSES.marketplace,
             abi: CARBON_MARKETPLACE_ABI,
             functionName: 'listCredits',
             args: [amount, parseEther(pricePerCreditEth)],
         })
+        if (publicClient && txHash) {
+            await publicClient.waitForTransactionReceipt({ hash: txHash })
+        }
+        return txHash
     }
 
     return { listCredits, hash, isPending, isConfirming, isSuccess, error }
@@ -52,17 +59,22 @@ export function useListCredits() {
 // ── Write: purchase listing ───────────────────────────────────────────────
 
 export function usePurchaseListing() {
+    const publicClient = usePublicClient({ chainId: targetChainId })
     const { writeContractAsync, data: hash, isPending, error } = useWriteContract()
     const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({ hash })
 
     async function purchase(listingId, totalWei) {
-        return await writeContractAsync({
+        const txHash = await writeContractAsync({
             address: CONTRACT_ADDRESSES.marketplace,
             abi: CARBON_MARKETPLACE_ABI,
             functionName: 'purchaseListing',
             args: [listingId],
             value: totalWei,
         })
+        if (publicClient && txHash) {
+            await publicClient.waitForTransactionReceipt({ hash: txHash })
+        }
+        return txHash
     }
 
     return { purchase, hash, isPending, isConfirming, isSuccess, error }
@@ -71,16 +83,21 @@ export function usePurchaseListing() {
 // ── Write: cancel listing ─────────────────────────────────────────────────
 
 export function useCancelListing() {
-    const { writeContract, data: hash, isPending, error } = useWriteContract()
+    const publicClient = usePublicClient({ chainId: targetChainId })
+    const { writeContractAsync, data: hash, isPending, error } = useWriteContract()
     const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({ hash })
 
-    function cancel(listingId) {
-        writeContract({
+    async function cancel(listingId) {
+        const txHash = await writeContractAsync({
             address: CONTRACT_ADDRESSES.marketplace,
             abi: CARBON_MARKETPLACE_ABI,
             functionName: 'cancelListing',
             args: [listingId],
         })
+        if (publicClient && txHash) {
+            await publicClient.waitForTransactionReceipt({ hash: txHash })
+        }
+        return txHash
     }
 
     return { cancel, hash, isPending, isConfirming, isSuccess, error }

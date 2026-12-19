@@ -9,7 +9,7 @@
 
 import { useState, useCallback, useEffect, useMemo } from 'react';
 import { createPublicClient, decodeEventLog, http } from 'viem';
-import { hardhat } from 'viem/chains';
+import { targetChain, rpcUrl as defaultRpcUrl } from '../lib/chainConfig';
 import {
     CARBON_CREDIT_TOKEN_ABI,
     CARBON_MARKETPLACE_ABI,
@@ -161,9 +161,9 @@ export function useTxVerification(txHash = null, options = null) {
 
     const publicClient = useMemo(() => {
         if (overrideClient) return overrideClient;
-        const rpcUrl = import.meta.env.VITE_RPC_URL ?? 'http://127.0.0.1:8545';
+        const rpcUrl = import.meta.env.VITE_RPC_URL ?? defaultRpcUrl;
         return createPublicClient({
-            chain: hardhat,
+            chain: targetChain,
             transport: http(rpcUrl),
         });
     }, [overrideClient]);

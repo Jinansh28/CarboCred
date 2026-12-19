@@ -1,11 +1,12 @@
 import { useState, useMemo } from 'react'
 import { useAccount, useConnect, useDisconnect, useChainId, useSwitchChain, useConnectors } from 'wagmi'
-import { hardhat } from 'wagmi/chains'
+import { targetChain } from './lib/chainConfig'
 import { useEntityPosition } from './hooks/useEntityPosition'
 import { useActiveListings, useListCredits, usePurchaseListing, useCancelListing } from './hooks/useMarketplace'
 import { useLiveFeed } from './hooks/useLiveFeed'
 import { useCarbonAward } from './hooks/useCarbonAward'
 import { useEntityProfile } from './hooks/useEntityProfile'
+import { useMyRequests } from './hooks/useMyRequests'
 import { calculateCredits } from './lib/carbonCalculator'
 import { ListingStatus } from './lib/contracts'
 import { BusinessOnboardingModal } from './components/BusinessOnboardingModal'
@@ -48,9 +49,9 @@ export default function App() {
   const chainId = useChainId()
   const { switchChain } = useSwitchChain()
   const connectors = useConnectors()
-  const isWrongChain = isConnected && chainId !== hardhat.id
+  const isWrongChain = isConnected && chainId !== targetChain.id
 
-  const { credits, debt, netCredits, isLoading: posLoading, refetch: refetchPos } = useEntityPosition()
+  const { credits, debt, netCredits, availableNetCredits, isLoading: posLoading, refetch: refetchPos } = useEntityPosition()
   const { listings, isLoading: listLoading, refetch: refetchListings } = useActiveListings()
   const { listCredits, isPending: isListing, error: listError } = useListCredits()
   const { purchase, isPending: isPurchasing, error: purchaseError } = usePurchaseListing()
@@ -58,6 +59,7 @@ export default function App() {
   const { events, connected: wsConnected } = useLiveFeed()
   const { isSubmitting, result, error: awardError, submitActivity, reset: resetAward } = useCarbonAward(token)
   const { accountId, businessName, needsOnboarding, createProfile, loading: profileLoading, error: profileError } = useEntityProfile()
+  const { requests: myRequests, loading: myRequestsLoading, error: myRequestsError, refetch: refetchMyRequests } = useMyRequests(token)
 
   const [listAmount, setListAmount] = useState('')
   const [listPriceEth, setListPriceEth] = useState('')
@@ -96,7 +98,7 @@ export default function App() {
 
   function handleConnect() {
     const connector = connectors[0]
-    if (connector) connect({ connector, chainId: hardhat.id })
+    if (connector) connect({ connector, chainId: targetChain.id })
   }
 
   // Disconnect wallet AND clear JWT together
@@ -105,46 +107,66 @@ export default function App() {
     logout()
   }
 
-  function handleList(e) {
+  async function handleList(e) {
     e.preventDefault()
     setLocalListError(null)
-    if (netCredits < 0n) {
-      setLocalListError("You are currently a net emitter. You must offset your debt before you can sell credits.")
+    const trimmed = String(listAmount ?? '').trim()
+    if (!/^\d+$/.test(trimmed)) {
+      setLocalListError('Enter a valid whole number of credits to list.')
       return
     }
-    const amountBig = BigInt(listAmount)
-    if (netCredits < amountBig) {
-      setLocalListError(`Insufficient net credits. You only have ${netCredits.toString()} available to sell.`)
+    const amountBig = BigInt(trimmed)
+    if (amountBig <= 0n) {
+      setLocalListError('Amount must be greater than zero.')
       return
     }
-    listCredits(amountBig, listPriceEth)
-    setListAmount('')
-    setListPriceEth('')
-    setTimeout(() => { refetchListings(); refetchPos() }, 3000)
+    const available = availableNetCredits ?? netCredits
+    if (available <= 0n) {
+      setLocalListError('You have no available net credits to sell (offset debt or cancel open listings first).')
+      return
+    }
+    if (available < amountBig) {
+      setLocalListError(`Insufficient available net credits. You only have ${available.toString()} available to sell.`)
+      return
+    }
+    try {
+      await listCredits(amountBig, listPriceEth)
+      setListAmount('')
+      setListPriceEth('')
+      await Promise.all([refetchListings(), refetchPos()])
+    } catch (err) {
+      setLocalListError(err?.shortMessage || err?.message || 'Listing transaction failed.')
+    }
   }
 
   async function handleBuy(listingId, amount, pricePerCredit) {
     try {
       const txHash = await purchase(listingId, amount * pricePerCredit)
+      await Promise.all([refetchListings(), refetchPos()])
       if (txHash) {
         setLastTxHash(txHash)
         setCurrentView('purchase-success')
       }
-      setTimeout(() => { refetchListings(); refetchPos() }, 3000)
     } catch (e) {
-      console.error("Purchase failed", e)
+      console.error('Purchase failed', e)
     }
   }
 
-  function handleCancel(listingId) {
-    cancel(listingId)
-    setTimeout(() => refetchListings(), 3000)
+  async function handleCancel(listingId) {
+    try {
+      await cancel(listingId)
+      await Promise.all([refetchListings(), refetchPos()])
+    } catch (e) {
+      console.error('Cancel failed', e)
+    }
   }
 
   async function handleAwardSubmit(e) {
     e.preventDefault()
-    await submitActivity(address, calcResult.emissions, calcResult.reductions)
-    setTimeout(() => refetchPos(), 3000)
+    const ok = await submitActivity(address, calcResult.emissions, calcResult.reductions)
+    if (ok) {
+      await Promise.all([refetchPos(), refetchMyRequests()])
+    }
   }
 
   // ── Public /verify route (no login or wallet required) ────────────────────
@@ -219,8 +241,8 @@ export default function App() {
               </div>
             )}
             {isWrongChain && (
-              <button className="btn btn-warn" onClick={() => switchChain({ chainId: hardhat.id })}>
-                ⚠ Switch to Hardhat
+              <button className="btn btn-warn" onClick={() => switchChain({ chainId: targetChain.id })}>
+                ⚠ Switch to {targetChain.name}
               </button>
             )}
             <button className="btn btn-outline" onClick={() => disconnect()}>Disconnect</button>
@@ -268,6 +290,7 @@ export default function App() {
           credits={credits}
           debt={debt}
           netCredits={netCredits}
+          availableNetCredits={availableNetCredits}
           posLoading={posLoading}
           listings={listings}
           listLoading={listLoading}
@@ -292,6 +315,10 @@ export default function App() {
           isSubmitting={isSubmitting}
           awardError={awardError}
           awardResult={result}
+          myRequests={myRequests}
+          myRequestsLoading={myRequestsLoading}
+          myRequestsError={myRequestsError}
+          onRefreshRequests={refetchMyRequests}
           events={events}
           wsConnected={wsConnected}
           address={address}

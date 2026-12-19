@@ -6,8 +6,8 @@ import { QRScanner } from '../components/QRScanner';
 import { useTxVerification } from '../hooks/useTxVerification';
 import { SpotlightCard } from '../components/SpotlightCard';
 import { hashAccountId } from '../utils/hashAccountId';
-
-const BACKEND = import.meta.env.VITE_BACKEND_URL || 'http://localhost:4000';
+import { apiGet } from '../lib/apiClient';
+import { shortenAddr } from '../utils/formatters';
 
 function getQueryHash() {
     if (typeof window === 'undefined') return '';
@@ -128,9 +128,7 @@ export default function VerifyTransaction({ initialHash = '', onReturnHome }) {
             participantAddresses.map(async (addr) => {
                 try {
                     const accountId = await hashAccountId(addr);
-                    const res = await fetch(`${BACKEND}/entity/profile/${accountId}`);
-                    if (!res.ok) return [addr.toLowerCase(), null];
-                    const data = await res.json();
+                    const data = await apiGet(`/entity/profile/${accountId}`);
                     const name = data?.exists !== false && data?.businessName ? data.businessName : null;
                     return [addr.toLowerCase(), name];
                 } catch {
@@ -358,7 +356,7 @@ export default function VerifyTransaction({ initialHash = '', onReturnHome }) {
                         <span style={s.resVal}>{timestamp || 'N/A'}</span>
                     </div>
                     <div style={{ ...s.resultBox, gridColumn: 'span 2' }}>
-                        <span style={s.resLabel}>Transaction Hash</span>
+                        <span style={s.resLabel}>Transaction Hash ({shortenAddr(activeHash)})</span>
                         <div style={s.resValSmallMono}>{activeHash}</div>
                     </div>
 

@@ -8,10 +8,9 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useAccount } from 'wagmi';
 import { createPublicClient, http, parseAbiItem } from 'viem';
-import { hardhat } from 'viem/chains';
+import { targetChain, rpcUrl } from '../lib/chainConfig';
 import { computeTransactionSummary, normalizeTransactions } from '../utils/transactionParser';
 
-const RPC_URL = import.meta.env.VITE_RPC_URL ?? 'http://127.0.0.1:8545';
 const TOKEN_ADDR = /** @type {`0x${string}`} */ (
     import.meta.env.VITE_CARBON_CREDIT_TOKEN_ADDRESS ?? '0x0'
 );
@@ -21,8 +20,8 @@ const BLOCK_CHUNK = 2000n;
 
 // Initialize a generic read-only client
 const publicClient = createPublicClient({
-    chain: hardhat,
-    transport: http(RPC_URL),
+    chain: targetChain,
+    transport: http(rpcUrl),
 });
 
 // Event Signatures

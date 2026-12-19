@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react'
 // eslint-disable-next-line no-unused-vars
 import { motion, AnimatePresence } from 'framer-motion'
+import { shortenAddr } from '../utils/formatters'
 
 const COLS = [
     { key: 'address', label: 'Firm Identity' },
@@ -9,11 +10,6 @@ const COLS = [
     { key: 'net', label: 'Net Position' },
     { key: 'lastBlock', label: 'Last Activity' },
 ]
-
-function short(addr) {
-    if (!addr) return '—'
-    return `${addr.slice(0, 6)}…${addr.slice(-4)}`
-}
 
 function statusBadge(net) {
     if (net > 0n) return <span className="ft-badge ft-badge--green">Net Positive</span>
@@ -140,10 +136,10 @@ export function FirmTable({ firms, loading }) {
                                     {firm.businessName ? (
                                         <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
                                             <span style={{ fontWeight: 600, color: '#4ade80', fontSize: '0.9rem' }}>{firm.businessName}</span>
-                                            <span className="ft-mono" style={{ opacity: 0.5, fontSize: '0.75rem' }}>{short(firm.address)}</span>
+                                            <span className="ft-mono" style={{ opacity: 0.5, fontSize: '0.75rem' }}>{shortenAddr(firm.address)}</span>
                                         </div>
                                     ) : (
-                                        <span className="ft-mono">{short(firm.address)}</span>
+                                        <span className="ft-mono">{shortenAddr(firm.address)}</span>
                                     )}
                                 </td>
                                 <td className="ft-td ft-green">{firm.credits.toString()}</td>

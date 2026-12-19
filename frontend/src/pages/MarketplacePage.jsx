@@ -11,6 +11,8 @@ import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { formatEther } from 'viem'
 import { ListingStatus } from '../lib/contracts'
+import { shortenAddr } from '../utils/formatters'
+import { MyRequestsPanel } from '../components/MyRequestsPanel'
 
 // ── Animation presets ──────────────────────────────────────────────────────
 const fadeUp = {
@@ -26,8 +28,114 @@ const stagger = (i) => ({
     transition: { type: 'spring', stiffness: 100, damping: 18, delay: i * 0.07 },
 })
 
-function shortenAddr(addr) {
-    return `${addr.slice(0, 6)}…${addr.slice(-4)}`
+function formatEthSafe(weiVal) {
+    if (weiVal == null) return null
+    try {
+        return `${formatEther(BigInt(weiVal))} ETH`
+    } catch {
+        return null
+    }
+}
+
+function describeFeedEvent(ev) {
+    const type = ev?.type ?? 'Event'
+    const amountText = ev?.amount != null ? `${ev.amount.toString()} credits` : null
+
+    switch (type) {
+        case 'CreditsAwarded':
+            return {
+                icon: '🌱',
+                color: 'var(--obs-green)',
+                label: 'CreditsAwarded',
+                detail: [
+                    ev.entity ? shortenAddr(ev.entity) : null,
+                    ev.amount != null ? `+${ev.amount.toString()} credits` : null,
+                ].filter(Boolean).join(' · '),
+            }
+        case 'DebtRecorded':
+            return {
+                icon: '🏭',
+                color: 'var(--obs-red)',
+                label: 'DebtRecorded',
+                detail: [
+                    ev.entity ? shortenAddr(ev.entity) : null,
+                    ev.amount != null ? `+${ev.amount.toString()} debt` : null,
+                ].filter(Boolean).join(' · '),
+            }
+        case 'DebtCleared':
+            return {
+                icon: '⚖️',
+                color: '#a855f7',
+                label: 'DebtCleared',
+                detail: [
+                    ev.entity ? shortenAddr(ev.entity) : null,
+                    ev.amount != null ? `${ev.amount.toString()} debt cleared` : null,
+                ].filter(Boolean).join(' · '),
+            }
+        case 'CreditsRetired':
+            return {
+                icon: '🔥',
+                color: '#a855f7',
+                label: 'CreditsRetired',
+                detail: [
+                    ev.entity ? shortenAddr(ev.entity) : null,
+                    ev.amount != null ? `${ev.amount.toString()} credits retired` : null,
+                ].filter(Boolean).join(' · '),
+            }
+        case 'TradeExecuted': {
+            const pair = ev.seller && ev.buyer
+                ? `${shortenAddr(ev.seller)} → ${shortenAddr(ev.buyer)}`
+                : ev.seller ? shortenAddr(ev.seller) : ev.buyer ? shortenAddr(ev.buyer) : null
+            const ethText = formatEthSafe(ev.totalPrice)
+            return {
+                icon: '💱',
+                color: 'var(--obs-blue)',
+                label: 'TradeExecuted',
+                detail: [pair, amountText, ethText].filter(Boolean).join(' · '),
+            }
+        }
+        case 'BalanceUpdated': {
+            const pair = ev.seller && ev.buyer
+                ? `${shortenAddr(ev.seller)} → ${shortenAddr(ev.buyer)}`
+                : ev.entity ? shortenAddr(ev.entity) : null
+            return {
+                icon: '💱',
+                color: 'var(--obs-blue)',
+                label: 'BalanceUpdated',
+                detail: [pair, amountText].filter(Boolean).join(' · '),
+            }
+        }
+        case 'ListingCreated':
+            return {
+                icon: '📋',
+                color: 'var(--obs-blue)',
+                label: 'ListingCreated',
+                detail: [
+                    ev.seller ? shortenAddr(ev.seller) : null,
+                    ev.amount != null ? `${ev.amount.toString()} credits listed` : null,
+                ].filter(Boolean).join(' · '),
+            }
+        case 'ListingCancelled':
+            return {
+                icon: '✖️',
+                color: '#f59e0b',
+                label: 'ListingCancelled',
+                detail: [
+                    ev.seller ? shortenAddr(ev.seller) : null,
+                    ev.id != null ? `listing #${ev.id.toString()} cancelled` : 'listing cancelled',
+                ].filter(Boolean).join(' · '),
+            }
+        default:
+            return {
+                icon: '📡',
+                color: 'var(--obs-text-2)',
+                label: type,
+                detail: [
+                    ev?.entity ? shortenAddr(ev.entity) : null,
+                    amountText,
+                ].filter(Boolean).join(' · '),
+            }
+    }
 }
 
 // ── Sub-components ─────────────────────────────────────────────────────────
@@ -122,24 +230,27 @@ function ListingCard({ listing, address, onBuy, onCancel, isPurchasing, isCancel
     )
 }
 
-function FeedItem({ ev, index }) {
-    const isCredit = ev?.type?.includes('Credit') || ev?.type?.includes('CREDIT') || ev?.type === 'Transfer'
-    const isListing = ev?.type?.includes('List') || ev?.type?.includes('Purchase')
-    const icon = isListing ? '💱' : isCredit ? '🌱' : '🏭'
-    const color = isListing ? 'var(--obs-blue)' : isCredit ? 'var(--obs-green)' : 'var(--obs-red)'
+export function FeedItem({ ev, index = 0 }) {
+    const { icon, color, label, detail } = describeFeedEvent(ev)
 
     return (
         <motion.li
             {...stagger(index)}
             style={s.feedItem}
         >
-            <span style={{ ...s.feedBadge, color, background: color + '15', borderColor: color + '30' }}>
-                {icon} {ev.type ?? 'Event'}
+            <span
+                style={{
+                    ...s.feedBadge,
+                    color,
+                    background: `color-mix(in srgb, ${color} 15%, transparent)`,
+                    borderColor: `color-mix(in srgb, ${color} 30%, transparent)`,
+                }}
+            >
+                {icon} {label}
             </span>
             <span style={s.feedDetail}>
-                {ev.entity ? shortenAddr(ev.entity) : ''}
-                {ev.amount ? ` · ${ev.amount?.toString()} credits` : ''}
-                {ev.blockNumber ? <span style={s.feedBlock}> #{ev.blockNumber?.toString()}</span> : ''}
+                {detail}
+                {ev?.blockNumber ? <span style={s.feedBlock}> #{ev.blockNumber?.toString()}</span> : ''}
             </span>
         </motion.li>
     )
@@ -148,7 +259,7 @@ function FeedItem({ ev, index }) {
 // ── Main MarketplacePage ────────────────────────────────────────────────────
 export default function MarketplacePage({
     // position
-    isConnected, credits, debt, netCredits, posLoading,
+    isConnected, credits, debt, netCredits, availableNetCredits, posLoading,
     // listings
     listings, listLoading, refetchListings,
     // actions
@@ -160,12 +271,15 @@ export default function MarketplacePage({
     // calculator
     calcInputs, setCalc, calcResult,
     onAwardSubmit, isSubmitting, awardError, awardResult,
+    // requests
+    myRequests = [], myRequestsLoading = false, myRequestsError = null, onRefreshRequests,
     // feed
     events, wsConnected,
     // wallet
     address,
 }) {
     const [activePanel, setActivePanel] = useState('calculator') // 'calculator' | 'list'
+    const effectiveAvailable = availableNetCredits ?? netCredits ?? 0n
 
     return (
         <motion.div style={s.page} {...fadeUp}>
@@ -336,6 +450,9 @@ export default function MarketplacePage({
                                     <p style={s.muted}>Connect wallet to list credits</p>
                                 ) : (
                                     <form onSubmit={onList} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                                        <p style={{ color: 'var(--obs-text-2)', fontSize: '0.8rem', margin: 0 }}>
+                                            Available to list: <strong style={{ color: 'var(--obs-text-1)', fontFamily: 'monospace' }}>{effectiveAvailable.toString()} credits</strong>
+                                        </p>
                                         <div style={s.formField}>
                                             <label style={s.label}>Amount (credits)</label>
                                             <input style={s.input} type="number" min="1" required
@@ -348,17 +465,17 @@ export default function MarketplacePage({
                                         </div>
                                         {localListError && <p style={s.errorText}>{localListError}</p>}
                                         {listError && <p style={s.errorText}>{listError.message?.slice(0, 120)}</p>}
-                                        <motion.button type="submit" style={netCredits < 0n ? s.btnPrimaryDisabled : s.btnPrimary}
-                                            whileHover={netCredits >= 0n ? { scale: 1.02 } : {}}
-                                            whileTap={netCredits >= 0n ? { scale: 0.97 } : {}}
+                                        <motion.button type="submit" style={effectiveAvailable <= 0n ? s.btnPrimaryDisabled : s.btnPrimary}
+                                            whileHover={effectiveAvailable > 0n ? { scale: 1.02 } : {}}
+                                            whileTap={effectiveAvailable > 0n ? { scale: 0.97 } : {}}
                                             transition={{ type: 'spring', stiffness: 300, damping: 15 }}
-                                            disabled={isListing || netCredits < 0n}
+                                            disabled={isListing || effectiveAvailable <= 0n}
                                         >
-                                            {isListing ? '⟳ Waiting for wallet…' : netCredits < 0n ? 'Cannot Sell (Net Emitter)' : 'List Credits'}
+                                            {isListing ? '⟳ Confirming tx…' : effectiveAvailable <= 0n ? 'No Available Credits' : 'List Credits'}
                                         </motion.button>
-                                        {netCredits < 0n && (
+                                        {effectiveAvailable <= 0n && (
                                             <p style={{ color: 'var(--obs-red)', fontSize: '0.8rem' }}>
-                                                ⚠ You're a net emitter. Offset your debt before selling.
+                                                ⚠ You have no available net credits to sell (offset debt or cancel open listings first).
                                             </p>
                                         )}
                                     </form>
@@ -432,6 +549,14 @@ export default function MarketplacePage({
                             </motion.ul>
                         )}
                     </motion.div>
+
+                    {/* My Requests */}
+                    <MyRequestsPanel
+                        requests={myRequests}
+                        loading={myRequestsLoading}
+                        error={myRequestsError}
+                        onRefresh={onRefreshRequests}
+                    />
                 </div>
             </div>
         </motion.div>

@@ -30,6 +30,7 @@ const LISTING_COMPONENTS = [
 // ── CarbonMarketplace ABI ─────────────────────────────────────────────────
 export const CARBON_MARKETPLACE_ABI = [
     { type: 'function', name: 'nextListingId', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'uint256' }] },
+    { type: 'function', name: 'availableNetCredits', stateMutability: 'view', inputs: [{ name: 'seller', type: 'address' }], outputs: [{ name: '', type: 'int256' }] },
     { type: 'function', name: 'getListing', stateMutability: 'view', inputs: [{ name: 'listingId', type: 'uint256' }], outputs: [{ name: 'listing', type: 'tuple', components: LISTING_COMPONENTS }] },
     { type: 'function', name: 'getListings', stateMutability: 'view', inputs: [{ name: 'from', type: 'uint256' }, { name: 'to', type: 'uint256' }], outputs: [{ name: 'listings', type: 'tuple[]', components: LISTING_COMPONENTS }] },
     { type: 'function', name: 'listCredits', stateMutability: 'nonpayable', inputs: [{ name: 'amount', type: 'uint256' }, { name: 'pricePerCredit', type: 'uint256' }], outputs: [] },

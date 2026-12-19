@@ -6,8 +6,8 @@
  */
 
 import { createContext, useContext, useState, useEffect, useCallback } from 'react'
+import { apiGet, apiPost } from '../lib/apiClient'
 
-const BACKEND_URL = import.meta.env.VITE_BACKEND_URL ?? 'http://localhost:4000'
 const STORAGE_KEY = 'carbocred_token'
 
 const AuthContext = createContext(null)
@@ -27,13 +27,9 @@ export function AuthProvider({ children }) {
     useEffect(() => {
         const storedToken = localStorage.getItem(STORAGE_KEY)
         if (!storedToken) return
-        fetch(`${BACKEND_URL}/auth/me`, {
-            headers: { Authorization: `Bearer ${storedToken}` },
-        })
-            .then(r => r.json())
+        apiGet('/auth/me', { token: storedToken })
             .then(json => {
-                if (json.success) setUser(json.user)
-                else _clear()
+                setUser(json.user)
             })
             .catch(() => _clear())
             .finally(() => setLoading(false))
@@ -46,25 +42,13 @@ export function AuthProvider({ children }) {
     }
 
     async function login(email, password) {
-        const res = await fetch(`${BACKEND_URL}/auth/login`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email, password }),
-        })
-        const json = await res.json()
-        if (!json.success) throw new Error(json.error)
+        const json = await apiPost('/auth/login', { email, password })
         _save(json.token, json.user)
         return json.user
     }
 
     async function signup(email, password) {
-        const res = await fetch(`${BACKEND_URL}/auth/register`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email, password }),
-        })
-        const json = await res.json()
-        if (!json.success) throw new Error(json.error)
+        const json = await apiPost('/auth/register', { email, password })
         _save(json.token, json.user)
         return json.user
     }

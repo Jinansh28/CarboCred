@@ -15,14 +15,15 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { useAccount } from 'wagmi'
 import { usePublicCarbonData } from '../hooks/usePublicCarbonData'
 import { SpotlightCard } from '../components/SpotlightCard'
+import { apiGet, apiPost } from '../lib/apiClient'
+import { shortenAddr } from '../utils/formatters'
 
-const BACKEND_URL = import.meta.env.VITE_BACKEND_URL ?? 'http://localhost:4000'
 const PAGE_SIZE = 8
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 function truncate(addr) {
     if (!addr) return ''
-    return `${addr.slice(0, 8)}…${addr.slice(-6)}`
+    return shortenAddr(addr, 8, 6)
 }
 
 function fmt(value) {
@@ -223,15 +224,11 @@ function ValidationQueue({ token }) {
     const [error, setError] = useState(null)
     const [actions, setActions] = useState({})
 
-    const authHeader = token ? { Authorization: `Bearer ${token}` } : {}
-
     const fetchPending = useCallback(async () => {
         setLoading(true)
         setError(null)
         try {
-            const res = await fetch(`${BACKEND_URL}/api/requests/pending`, { headers: { Authorization: `Bearer ${token}` } })
-            const json = await res.json()
-            if (!json.success) throw new Error(json.error)
+            const json = await apiGet('/api/requests/pending', { token })
             setRequests(json.requests)
         } catch (err) {
             setError(err.message)
@@ -247,11 +244,7 @@ function ValidationQueue({ token }) {
     async function handleApprove(id) {
         setActions(prev => ({ ...prev, [id]: { state: 'approving' } }))
         try {
-            const res = await fetch(`${BACKEND_URL}/api/requests/${id}/approve`, {
-                method: 'POST', headers: authHeader,
-            })
-            const json = await res.json()
-            if (!json.success) throw new Error(json.error)
+            const json = await apiPost(`/api/requests/${id}/approve`, undefined, { token })
             setActions(prev => ({ ...prev, [id]: { state: 'approved', txHash: json.txHash } }))
             setTimeout(() => setRequests(prev => prev.filter(r => r._id !== id)), 3500)
         } catch (err) {
@@ -262,11 +255,7 @@ function ValidationQueue({ token }) {
     async function handleReject(id) {
         setActions(prev => ({ ...prev, [id]: { state: 'rejecting' } }))
         try {
-            const res = await fetch(`${BACKEND_URL}/api/requests/${id}/reject`, {
-                method: 'POST', headers: authHeader,
-            })
-            const json = await res.json()
-            if (!json.success) throw new Error(json.error)
+            await apiPost(`/api/requests/${id}/reject`, undefined, { token })
             setRequests(prev => prev.filter(r => r._id !== id))
         } catch (err) {
             setActions(prev => ({ ...prev, [id]: { state: 'error', message: err.message } }))
