@@ -75,6 +75,7 @@ export default function PublicDashboard() {
                     >
                         {loading ? 'Loading…' : '⟳ Refresh'}
                     </motion.button>
+                    <a href="/verify" className="pd-btn pd-btn--outline">🔍 Verify Tx / QR</a>
                     <a href="/" className="pd-btn pd-btn--ghost">← Back to App</a>
                 </div>
             </motion.header>

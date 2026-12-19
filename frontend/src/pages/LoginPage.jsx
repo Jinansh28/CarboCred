@@ -121,6 +121,11 @@ export default function LoginPage({ onSwitchToSignup }) {
                 </p>
 
                 <div style={s.divider} />
+                <div style={s.publicLinks}>
+                    <a href="/verify" style={s.publicLink}>🔍 Verify Tx / QR</a>
+                    <span style={s.publicSep}>·</span>
+                    <a href="/public-dashboard.html" style={s.publicLink}>Public Dashboard</a>
+                </div>
                 <p style={s.disclaimer}>
                     You'll connect your Web3 wallet after signing in for on-chain transactions.
                 </p>
@@ -246,6 +251,16 @@ const s = {
     divider: {
         height: '1px', background: 'rgba(255,255,255,0.06)',
         margin: '1.25rem 0 1rem',
+    },
+    publicLinks: {
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        gap: '0.6rem', marginBottom: '0.75rem', fontSize: '0.8rem',
+    },
+    publicLink: {
+        color: '#94a3b8', textDecoration: 'none', fontWeight: 600,
+    },
+    publicSep: {
+        color: '#334155',
     },
     disclaimer: {
         color: '#334155', fontSize: '0.72rem', textAlign: 'center', margin: 0,

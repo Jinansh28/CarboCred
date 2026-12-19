@@ -1,20 +1,89 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 // eslint-disable-next-line no-unused-vars
 import { motion, AnimatePresence } from 'framer-motion';
+import { formatEther } from 'viem';
 import { QRScanner } from '../components/QRScanner';
 import { useTxVerification } from '../hooks/useTxVerification';
 import { SpotlightCard } from '../components/SpotlightCard';
+import { hashAccountId } from '../utils/hashAccountId';
 
 const BACKEND = import.meta.env.VITE_BACKEND_URL || 'http://localhost:4000';
 
-export default function VerifyTransaction({ initialHash = '', onReturnHome }) {
-    const [mode, setMode] = useState(initialHash ? 'MANUAL' : 'SCAN'); // 'SCAN' or 'MANUAL'
-    const [inputHash, setInputHash] = useState(initialHash);
-    const [activeHash, setActiveHash] = useState(initialHash);
-    const [firmProfile, setFirmProfile] = useState(null);
+function getQueryHash() {
+    if (typeof window === 'undefined') return '';
+    const params = new URLSearchParams(window.location.search);
+    return (params.get('tx') || params.get('hash') || '').trim();
+}
 
-    // Core Verification Hook Pipeline
-    const { loading, exists, confirmed, receipt, error, timestamp, verifyTransaction } = useTxVerification();
+function formatEth(weiValue) {
+    if (weiValue == null) return null;
+    try {
+        return `${formatEther(BigInt(weiValue))} ETH`;
+    } catch {
+        return `${weiValue} wei`;
+    }
+}
+
+function getErrorPresentation(error, receipt) {
+    const msg = (error || '').toLowerCase();
+    if (receipt?.status === 'reverted' || msg.includes('reverted')) {
+        return {
+            title: 'Transaction Reverted',
+            description: 'This transaction was mined on-chain, but execution reverted and no CarboCred state changes occurred.',
+        };
+    }
+    if (msg.includes('not a carbocred') || msg.includes('verifiable carbocred')) {
+        return {
+            title: 'Not a CarboCred Proof',
+            description: 'This transaction exists on-chain, but it is not a verified CarboCred contract transaction.',
+        };
+    }
+    if (msg.includes('invalid transaction hash')) {
+        return {
+            title: 'Invalid Transaction Hash',
+            description: 'Please enter a valid 0x-prefixed 64-character Ethereum transaction hash.',
+        };
+    }
+    return {
+        title: 'Verification Failed',
+        description: 'The requested transaction could not be located on the blockchain.',
+    };
+}
+
+function EntityBadge({ label, address, businessName }) {
+    if (!address) return null;
+    return (
+        <div style={s.entityRow}>
+            {label && <span style={s.entityRole}>{label}</span>}
+            <div style={s.entityInfo}>
+                {businessName && <span style={s.entityName}>{businessName}</span>}
+                <span style={s.entityAddress}>{address}</span>
+            </div>
+        </div>
+    );
+}
+
+export default function VerifyTransaction({ initialHash = '', onReturnHome }) {
+    const resolvedInitialHash = (initialHash || getQueryHash()).trim();
+
+    const [mode, setMode] = useState(resolvedInitialHash ? 'MANUAL' : 'SCAN');
+    const [inputHash, setInputHash] = useState(resolvedInitialHash);
+    const [activeHash, setActiveHash] = useState(resolvedInitialHash);
+    const [profileState, setProfileState] = useState({ hash: '', map: {} });
+
+    const {
+        loading,
+        exists,
+        confirmed,
+        valid,
+        contractType,
+        receipt,
+        decodedEvents,
+        primaryEvent,
+        error,
+        timestamp,
+        verifyTransaction,
+    } = useTxVerification();
 
     useEffect(() => {
         if (!activeHash) return;
@@ -24,46 +93,84 @@ export default function VerifyTransaction({ initialHash = '', onReturnHome }) {
         return () => clearTimeout(timer);
     }, [activeHash, verifyTransaction]);
 
-    // When receipt is confirmed, look up the firm name from the backend
-    useEffect(() => {
-        if (!receipt?.from) return;
-
-        let cancelled = false;
-        const hashAddress = async (address) => {
-            const encoded = new TextEncoder().encode(address.toLowerCase());
-            const hashBuffer = await crypto.subtle.digest('SHA-256', encoded);
-            return Array.from(new Uint8Array(hashBuffer))
-                .map(b => b.toString(16).padStart(2, '0'))
-                .join('');
+    const participantAddresses = useMemo(() => {
+        const list = [];
+        const seen = new Set();
+        const add = (addr) => {
+            if (typeof addr === 'string' && addr.trim()) {
+                const key = addr.trim().toLowerCase();
+                if (!seen.has(key)) {
+                    seen.add(key);
+                    list.push(addr.trim());
+                }
+            }
         };
 
-        hashAddress(receipt.from)
-            .then(accountId => fetch(`${BACKEND}/entity/profile/${accountId}`))
-            .then(r => r.ok ? r.json() : null)
-            .then(data => {
-                if (!cancelled) {
-                    setFirmProfile({ from: receipt.from, name: data?.businessName || null });
+        if (primaryEvent) {
+            add(primaryEvent.entity);
+            add(primaryEvent.seller);
+            add(primaryEvent.buyer);
+            if (Array.isArray(primaryEvent.participants)) {
+                primaryEvent.participants.forEach(add);
+            }
+        }
+        if (receipt?.from) add(receipt.from);
+        return list;
+    }, [primaryEvent, receipt]);
+
+    useEffect(() => {
+        if (!activeHash || !confirmed || participantAddresses.length === 0) return;
+
+        let cancelled = false;
+        const lookupHash = activeHash;
+
+        Promise.all(
+            participantAddresses.map(async (addr) => {
+                try {
+                    const accountId = await hashAccountId(addr);
+                    const res = await fetch(`${BACKEND}/entity/profile/${accountId}`);
+                    if (!res.ok) return [addr.toLowerCase(), null];
+                    const data = await res.json();
+                    const name = data?.exists !== false && data?.businessName ? data.businessName : null;
+                    return [addr.toLowerCase(), name];
+                } catch {
+                    return [addr.toLowerCase(), null];
                 }
             })
-            .catch(() => {
-                if (!cancelled) setFirmProfile(null);
-            });
+        ).then((entries) => {
+            if (cancelled) return;
+            const nextMap = {};
+            for (const [key, name] of entries) {
+                if (name) nextMap[key] = name;
+            }
+            setProfileState({ hash: lookupHash, map: nextMap });
+        });
 
-        return () => { cancelled = true; };
-    }, [receipt]);
+        return () => {
+            cancelled = true;
+        };
+    }, [activeHash, confirmed, participantAddresses]);
 
-    const firmName = receipt?.from && firmProfile?.from === receipt.from ? firmProfile.name : null;
+    const profileMap = useMemo(
+        () => (profileState.hash === activeHash ? profileState.map : {}),
+        [profileState, activeHash]
+    );
+
+    const getBusinessName = (addr) => (addr ? profileMap[addr.toLowerCase()] || null : null);
 
     const handleScanSuccess = (decodedHash) => {
-        setInputHash(decodedHash);
-        setActiveHash(decodedHash);
+        const cleaned = typeof decodedHash === 'string' ? decodedHash.trim() : '';
+        setInputHash(cleaned);
+        setActiveHash(cleaned);
         setMode('MANUAL');
     };
 
     const handleManualVerify = (e) => {
         e.preventDefault();
-        if (inputHash) {
-            setActiveHash(inputHash);
+        const cleaned = inputHash.trim();
+        if (cleaned) {
+            setInputHash(cleaned);
+            setActiveHash(cleaned);
         }
     };
 
@@ -73,11 +180,43 @@ export default function VerifyTransaction({ initialHash = '', onReturnHome }) {
         setMode('SCAN');
     };
 
+    const renderParticipants = () => {
+        if (primaryEvent?.seller || primaryEvent?.buyer) {
+            return (
+                <div style={s.participantsStack}>
+                    <EntityBadge
+                        label="Seller"
+                        address={primaryEvent.seller}
+                        businessName={getBusinessName(primaryEvent.seller)}
+                    />
+                    {primaryEvent.seller && primaryEvent.buyer && (
+                        <div style={s.transferArrow}>↓</div>
+                    )}
+                    <EntityBadge
+                        label="Buyer"
+                        address={primaryEvent.buyer}
+                        businessName={getBusinessName(primaryEvent.buyer)}
+                    />
+                </div>
+            );
+        }
+
+        const primaryEntity = primaryEvent?.entity || receipt?.from;
+        return (
+            <EntityBadge
+                label={primaryEvent?.entity ? 'Entity' : 'Sender'}
+                address={primaryEntity}
+                businessName={getBusinessName(primaryEntity)}
+            />
+        );
+    };
+
     const renderVerificationStatus = () => {
         if (!activeHash) {
             return (
                 <motion.div
-                    initial={{ opacity: 0 }} animate={{ opacity: 1 }}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
                     style={s.statusPlaceholder}
                 >
                     Input a transaction hash or scan a QR code to begin blockchain verification.
@@ -94,13 +233,14 @@ export default function VerifyTransaction({ initialHash = '', onReturnHome }) {
                 >
                     <span style={s.statusIconLarge}>📡</span>
                     <h3 style={s.statusTitle}>Querying RPC Nodes</h3>
-                    <p style={s.statusText}>Validating transaction signature on the blockchain...</p>
+                    <p style={s.statusText}>Validating contract address and decoding transaction logs...</p>
                     <div style={s.loaderBar}><div style={s.loaderProgress} /></div>
                 </motion.div>
             );
         }
 
-        if (error || !exists) {
+        if (error || !exists || valid === false) {
+            const errInfo = getErrorPresentation(error, receipt);
             return (
                 <motion.div
                     initial={{ scale: 0.9, opacity: 0 }}
@@ -109,9 +249,9 @@ export default function VerifyTransaction({ initialHash = '', onReturnHome }) {
                 >
                     <div style={s.cardHead}>
                         <span style={s.statusIcon}>❌</span>
-                        <h3 style={s.errorTitle}>Verification Failed</h3>
+                        <h3 style={s.errorTitle}>{errInfo.title}</h3>
                     </div>
-                    <p style={s.errorText}>The requested transaction could not be located on the blockchain.</p>
+                    <p style={s.errorText}>{errInfo.description}</p>
                     {error && <div style={s.errorDetail}>{error}</div>}
                 </motion.div>
             );
@@ -127,7 +267,7 @@ export default function VerifyTransaction({ initialHash = '', onReturnHome }) {
                     <div style={s.cardHead}>
                         <motion.span
                             animate={{ rotate: 360 }}
-                            transition={{ repeat: Infinity, duration: 2, ease: "linear" }}
+                            transition={{ repeat: Infinity, duration: 2, ease: 'linear' }}
                             style={s.statusIcon}
                         >
                             ⏳
@@ -147,13 +287,68 @@ export default function VerifyTransaction({ initialHash = '', onReturnHome }) {
             >
                 <div style={s.successHeader}>
                     <div style={s.checkIcon}>✅</div>
-                    <div>
-                        <h3 style={s.successTitle}>Verified Successful</h3>
-                        <p style={s.successSub}>Blockchain consensus confirmed.</p>
+                    <div style={{ flex: 1 }}>
+                        <div style={s.badgeRow}>
+                            <h3 style={s.successTitle}>Verified CarboCred Proof</h3>
+                            {contractType && (
+                                <span style={s.contractBadge}>{contractType}</span>
+                            )}
+                        </div>
+                        <p style={s.successSub}>On-chain contract &amp; event logs validated.</p>
                     </div>
                 </div>
 
                 <div style={s.resultGrid}>
+                    {primaryEvent && (
+                        <div style={s.resultBox}>
+                            <span style={s.resLabel}>Action Type</span>
+                            <div style={s.resVal}>
+                                {primaryEvent.actionLabel}
+                                <span style={s.eventTag}>{primaryEvent.eventName}</span>
+                            </div>
+                        </div>
+                    )}
+
+                    {primaryEvent?.amount != null && (
+                        <div style={s.resultBox}>
+                            <span style={s.resLabel}>Credit Amount</span>
+                            <span style={s.resValHighlight}>{primaryEvent.amount} credits</span>
+                        </div>
+                    )}
+
+                    {primaryEvent?.listingId != null && (
+                        <div style={s.resultBox}>
+                            <span style={s.resLabel}>Listing ID</span>
+                            <span style={s.resValMono}>#{primaryEvent.listingId}</span>
+                        </div>
+                    )}
+
+                    {primaryEvent?.totalPrice != null && (
+                        <div style={s.resultBox}>
+                            <span style={s.resLabel}>Total Price</span>
+                            <span style={s.resValMono}>{formatEth(primaryEvent.totalPrice)}</span>
+                        </div>
+                    )}
+
+                    {primaryEvent?.pricePerCredit != null && (
+                        <div style={s.resultBox}>
+                            <span style={s.resLabel}>Price / Credit</span>
+                            <span style={s.resValMono}>{formatEth(primaryEvent.pricePerCredit)}</span>
+                        </div>
+                    )}
+
+                    {primaryEvent?.reason && (
+                        <div style={{ ...s.resultBox, gridColumn: 'span 2' }}>
+                            <span style={s.resLabel}>Reason / Activity</span>
+                            <span style={s.resVal}>{primaryEvent.reason}</span>
+                        </div>
+                    )}
+
+                    <div style={{ ...s.resultBox, gridColumn: 'span 2' }}>
+                        <span style={s.resLabel}>Participating Entities</span>
+                        {renderParticipants()}
+                    </div>
+
                     <div style={s.resultBox}>
                         <span style={s.resLabel}>Block Number</span>
                         <span style={s.resValMono}>{receipt.blockNumber.toLocaleString()}</span>
@@ -166,12 +361,19 @@ export default function VerifyTransaction({ initialHash = '', onReturnHome }) {
                         <span style={s.resLabel}>Transaction Hash</span>
                         <div style={s.resValSmallMono}>{activeHash}</div>
                     </div>
-                    <div style={{ ...s.resultBox, gridColumn: 'span 2' }}>
-                        <span style={s.resLabel}>Firm / Entity</span>
-                        <div style={s.resVal}>
-                            {firmName ? firmName : receipt.from}
+
+                    {Array.isArray(decodedEvents) && decodedEvents.length > 1 && (
+                        <div style={{ ...s.resultBox, gridColumn: 'span 2' }}>
+                            <span style={s.resLabel}>Additional Decoded Events ({decodedEvents.length})</span>
+                            <div style={s.eventTrail}>
+                                {decodedEvents.map((ev, idx) => (
+                                    <span key={`${ev.eventName}-${idx}`} style={s.trailPill}>
+                                        {ev.eventName}{ev.amount != null ? ` (${ev.amount})` : ''}
+                                    </span>
+                                ))}
+                            </div>
                         </div>
-                    </div>
+                    )}
                 </div>
             </motion.div>
         );
@@ -187,7 +389,7 @@ export default function VerifyTransaction({ initialHash = '', onReturnHome }) {
                 <div>
                     <h1 style={s.title}>Public Verification Node</h1>
                     <p style={s.subtitle}>
-                        Trustlessly verify Carbon Credit minting trails. Validate generated QR checks directly against the EVM RPC node.
+                        Trustlessly verify Carbon Credit minting, retirement, and marketplace trades directly against the EVM RPC node.
                     </p>
                 </div>
                 {onReturnHome && (
@@ -299,7 +501,6 @@ const s = {
     input: { background: 'var(--obs-surface-2)', border: '1px solid var(--obs-border)', borderRadius: '0.65rem', padding: '0.75rem 1rem', color: '#fff', fontFamily: 'monospace', fontSize: '0.9rem', outline: 'none' },
     btnReset: { background: 'none', border: 'none', color: 'var(--obs-text-3)', fontSize: '0.8rem', cursor: 'pointer', marginTop: '0.5rem' },
 
-    // Status Cards
     statusPlaceholder: { padding: '3rem 2rem', textAlign: 'center', color: 'var(--obs-text-3)', border: '2px dashed var(--obs-border)', borderRadius: '1rem', fontSize: '0.95rem' },
     statusCard: { padding: '2.5rem', textAlign: 'center', background: 'var(--obs-surface)', border: '1px solid var(--obs-border)', borderRadius: '1.25rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem' },
     statusIconLarge: { fontSize: '2.5rem' },
@@ -312,7 +513,7 @@ const s = {
     cardHead: { display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem' },
     statusIcon: { fontSize: '1.5rem' },
     errorTitle: { fontSize: '1.25rem', fontWeight: 700, color: '#f87171', margin: 0 },
-    errorText: { color: 'rgba(248,113,113,0.8)', fontSize: '0.95rem', marginBottom: '1rem' },
+    errorText: { color: 'rgba(248,113,113,0.85)', fontSize: '0.95rem', marginBottom: '1rem' },
     errorDetail: { padding: '0.75rem', background: 'rgba(0,0,0,0.3)', borderRadius: '0.5rem', color: '#fca5a5', fontFamily: 'monospace', fontSize: '0.75rem', wordBreak: 'break-all' },
 
     pendingCard: { padding: '2rem', background: 'rgba(234,179,8,0.05)', border: '1px solid rgba(234,179,8,0.2)', borderRadius: '1rem' },
@@ -321,13 +522,28 @@ const s = {
 
     successCard: { padding: '2rem', background: 'rgba(16,185,129,0.05)', border: '1px solid rgba(16,185,129,0.2)', borderRadius: '1.25rem', boxShadow: '0 0 40px -10px rgba(16,185,129,0.1)' },
     successHeader: { display: 'flex', alignItems: 'center', gap: '1rem', paddingBottom: '1.5rem', borderBottom: '1px solid rgba(16,185,129,0.1)', marginBottom: '1.5rem' },
-    checkIcon: { width: '44px', height: '44px', background: '#10b981', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.25rem', boxShadow: '0 4px 12px rgba(16,185,129,0.3)' },
-    successTitle: { fontSize: '1.4rem', fontWeight: 800, color: '#34d399', margin: 0 },
-    successSub: { color: 'rgba(16,185,129,0.7)', fontSize: '0.85rem' },
+    checkIcon: { width: '44px', height: '44px', background: '#10b981', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.25rem', boxShadow: '0 4px 12px rgba(16,185,129,0.3)', flexShrink: 0 },
+    badgeRow: { display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' },
+    successTitle: { fontSize: '1.35rem', fontWeight: 800, color: '#34d399', margin: 0 },
+    contractBadge: { fontSize: '0.7rem', fontWeight: 700, color: '#10b981', background: 'rgba(16,185,129,0.12)', border: '1px solid rgba(16,185,129,0.3)', padding: '0.2rem 0.55rem', borderRadius: '9999px', fontFamily: 'monospace' },
+    successSub: { color: 'rgba(16,185,129,0.7)', fontSize: '0.85rem', margin: '0.25rem 0 0' },
     resultGrid: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' },
     resultBox: { padding: '0.85rem 1rem', background: 'rgba(0,0,0,0.2)', borderRadius: '0.75rem', border: '1px solid var(--obs-border)' },
     resLabel: { fontSize: '0.65rem', fontWeight: 700, color: 'var(--obs-text-3)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '0.25rem' },
-    resVal: { color: '#f8fafc', fontWeight: 600, fontSize: '0.95rem' },
-    resValMono: { color: '#f8fafc', fontWeight: 700, fontSize: '1.1rem', fontFamily: 'monospace' },
-    resValSmallMono: { color: '#34d399', fontSize: '0.75rem', fontFamily: 'monospace', wordBreak: 'break-all', opacity: 0.8 }
+    resVal: { color: '#f8fafc', fontWeight: 600, fontSize: '0.95rem', display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' },
+    resValHighlight: { color: '#34d399', fontWeight: 800, fontSize: '1.1rem', fontFamily: 'monospace' },
+    eventTag: { fontSize: '0.7rem', fontFamily: 'monospace', color: '#a7f3d0', background: 'rgba(16,185,129,0.12)', padding: '0.15rem 0.45rem', borderRadius: '0.35rem' },
+    resValMono: { color: '#f8fafc', fontWeight: 700, fontSize: '1.05rem', fontFamily: 'monospace' },
+    resValSmallMono: { color: '#34d399', fontSize: '0.75rem', fontFamily: 'monospace', wordBreak: 'break-all', opacity: 0.85 },
+
+    participantsStack: { display: 'flex', flexDirection: 'column', gap: '0.45rem' },
+    entityRow: { display: 'flex', alignItems: 'baseline', gap: '0.6rem', flexWrap: 'wrap' },
+    entityRole: { fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', color: '#94a3b8', minWidth: '46px' },
+    entityInfo: { display: 'flex', flexDirection: 'column', gap: '0.1rem' },
+    entityName: { color: '#f8fafc', fontWeight: 700, fontSize: '0.95rem' },
+    entityAddress: { color: '#94a3b8', fontFamily: 'monospace', fontSize: '0.75rem', wordBreak: 'break-all' },
+    transferArrow: { color: '#10b981', fontWeight: 700, fontSize: '0.9rem', paddingLeft: '0.25rem' },
+
+    eventTrail: { display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginTop: '0.2rem' },
+    trailPill: { fontSize: '0.72rem', fontFamily: 'monospace', color: '#cbd5e1', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)', padding: '0.2rem 0.5rem', borderRadius: '0.4rem' },
 };

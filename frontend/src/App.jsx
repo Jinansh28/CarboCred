@@ -67,6 +67,13 @@ export default function App() {
   const [currentView, setCurrentView] = useState('marketplace')
   const [lastTxHash, setLastTxHash] = useState(null)
 
+  const isVerifyRoute = typeof window !== 'undefined' && window.location.pathname.replace(/\/+$/, '') === '/verify'
+  const verifyTxParam = useMemo(() => {
+    if (typeof window === 'undefined') return ''
+    const params = new URLSearchParams(window.location.search)
+    return (params.get('tx') || params.get('hash') || '').trim()
+  }, [])
+
   // ── Carbon calculator inputs ───────────────────────────────────────────────
   const [calcInputs, setCalcInputs] = useState({
     energyKwh: '', carbonEmittedKg: '', vehicleKm: '',
@@ -138,6 +145,18 @@ export default function App() {
     e.preventDefault()
     await submitActivity(address, calcResult.emissions, calcResult.reductions)
     setTimeout(() => refetchPos(), 3000)
+  }
+
+  // ── Public /verify route (no login or wallet required) ────────────────────
+  if (isVerifyRoute) {
+    return (
+      <main className="app">
+        <VerifyTransaction
+          initialHash={verifyTxParam}
+          onReturnHome={() => { window.location.href = '/' }}
+        />
+      </main>
+    )
   }
 
   // ── Auth gate ──────────────────────────────────────────────────────────────

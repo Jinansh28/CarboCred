@@ -114,7 +114,7 @@
   - **Acceptance Criteria:** Zero fabricated data in `CarbonTrendChart`; calculator and analytics report identical units.
   - **Verification:** Vitest unit tests on `carbonCalculator` & `carbonAnalyticsEngine` verifying `0` defaults and exact arithmetic.
 
-- [ ] **M3.4 — Fix `VerifyTransaction` Contract Validation & Public Access** *(Refs: B-02, P1-5)*
+- [x] **M3.4 — Fix `VerifyTransaction` Contract Validation & Public Access** *(Refs: B-02, P1-5)*
   - **Steps:**
     1. Update `frontend/src/hooks/useTxVerification.js` to validate `receipt.to` matches `CONTRACT_ADDRESSES.carbonCreditToken` or `CONTRACT_ADDRESSES.marketplace` and decode matching contract event logs using `viem` `decodeEventLog`.
     2. Update `VerifyTransaction.jsx` to render decoded action type (`CreditsAwarded`, `TradeExecuted`, `DebtCleared`, etc.), participating addresses/business names, and credit amount—and reject unrelated transactions with a clear message.
