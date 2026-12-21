@@ -135,7 +135,7 @@
 
 ## Milestone 4: Automated Testing, Indexer & Production Readiness (`P2`/`P3`)
 
-- [ ] **M4.1 — Add Backend & Frontend Automated Test Suites + GitHub Actions CI** *(Refs: P2-2)*
+- [x] **M4.1 — Add Backend & Frontend Automated Test Suites + GitHub Actions CI** *(Refs: P2-2)*
   - **Steps:**
     1. Add `test` script (`node --test tests/*.test.js`) to `backend/package.json` with `supertest` integration tests for auth, requests, concurrency, and profiles.
     2. Add `vitest` + `@testing-library/react` + `jsdom` to `frontend/package.json` with unit/component tests.
