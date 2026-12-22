@@ -144,7 +144,7 @@
   - **Acceptance Criteria:** All 3 test suites + lint + build pass in CI.
   - **Verification:** Run full test matrix locally and inspect CI green run.
 
-- [ ] **M4.2 — Build MongoDB Incremental Event Indexer & Auto-Reconnecting Listener** *(Refs: P-01, P2-3)*
+- [x] **M4.2 — Build MongoDB Incremental Event Indexer & Auto-Reconnecting Listener** *(Refs: P-01, P2-3)*
   - **Steps:**
     1. Create `ChainEvent` and `SyncState` Mongoose models with unique compound index `{ chainId: 1, txHash: 1, logIndex: 1 }`.
     2. Refactor `backend/listener.js` into `src/services/chainSync.js`: on startup & periodic interval / WSS reconnect, query `getLogs(lastSyncedBlock + 1, latest)` in safe chunks, persist events idempotently, update `SyncState`, and broadcast new events via `ws`.

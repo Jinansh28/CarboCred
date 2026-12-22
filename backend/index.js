@@ -47,6 +47,7 @@ import { getProvider } from "./signer.js";
 import authRoutes from "./src/routes/auth.routes.js";
 import entityProfileRoutes from "./src/routes/entityProfile.routes.js";
 import creditRequestRoutes from "./src/routes/creditRequest.routes.js";
+import eventsRoutes from "./src/routes/events.routes.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.join(__dirname, ".env") });
@@ -192,6 +193,9 @@ app.use("/entity", entityProfileRoutes);
 
 // ── Credit Request Routes (rate-limited) ──────────────────────────────────
 app.use("/api/requests", createApiRateLimiter(), creditRequestRoutes);
+
+// ── Indexed Event Query Routes (public, read-only) ────────────────────────
+app.use("/api/events", eventsRoutes);
 
 // ── Liveness & Readiness Probes ───────────────────────────────────────────
 app.get("/health", (_req, res) => res.json({ status: "ok" }));

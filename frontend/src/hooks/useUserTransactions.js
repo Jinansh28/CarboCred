@@ -1,14 +1,16 @@
 /**
  * hooks/useUserTransactions.js
  *
- * Fetches the complete transaction history for a specific user directly from the blockchain.
- * Uses viem public client, parsing raw logs with transactionParser.
+ * Fetches transaction history, raw balance logs (for CarbonTrendChart), and summary
+ * from the backend indexed API (GET /api/events/history/:address), with graceful
+ * fallback to direct on-chain RPC scanning when the indexer is unavailable.
  */
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useAccount } from 'wagmi';
 import { createPublicClient, http, parseAbiItem } from 'viem';
 import { targetChain, rpcUrl } from '../lib/chainConfig';
+import { apiGet } from '../lib/apiClient';
 import { computeTransactionSummary, normalizeTransactions } from '../utils/transactionParser';
 
 const TOKEN_ADDR = /** @type {`0x${string}`} */ (
@@ -18,20 +20,17 @@ const REFRESH_INTERVAL_MS = 30_000;
 const MARKETPLACE_ADDR = import.meta.env.VITE_MARKETPLACE_ADDRESS ?? '0x0';
 const BLOCK_CHUNK = 2000n;
 
-// Initialize a generic read-only client
 const publicClient = createPublicClient({
     chain: targetChain,
     transport: http(rpcUrl),
 });
 
-// Event Signatures
 const CREDITS_AWARDED_ABI = parseAbiItem('event CreditsAwarded(address indexed entity, uint256 amount, string reason)');
 const DEBT_RECORDED_ABI = parseAbiItem('event DebtRecorded(address indexed entity, uint256 amount, string reason)');
 const CREDITS_RETIRED_ABI = parseAbiItem('event CreditsRetired(address indexed entity, uint256 amount)');
 const DEBT_CLEARED_ABI = parseAbiItem('event DebtCleared(address indexed entity, uint256 amount)');
 const BALANCE_UPDATED_ABI = parseAbiItem('event BalanceUpdated(address indexed seller, address indexed buyer, uint256 amount, uint256 sellerCreditBalance, uint256 buyerCreditBalance)');
 const TRANSFER_SINGLE_ABI = parseAbiItem('event TransferSingle(address indexed operator, address indexed from, address indexed to, uint256 id, uint256 value)');
-
 const TRANSFER_BATCH_ABI = parseAbiItem('event TransferBatch(address indexed operator, address indexed from, address indexed to, uint256[] ids, uint256[] values)');
 
 async function withRetry(fn, times = 3) {
@@ -46,12 +45,8 @@ async function withRetry(fn, times = 3) {
     throw lastErr;
 }
 
-/**
- * Fetch logs in chunks to avoid RPC limits
- */
 async function getLogsInChunks(client, latest, params) {
     const allLogs = [];
-    // Assuming a reasonably recent deployment block to save time, defaulting to 0 for local hardhat
     const fromBlock = params.fromBlock || 0n;
 
     for (let from = fromBlock; from <= latest; from += BLOCK_CHUNK) {
@@ -64,19 +59,54 @@ async function getLogsInChunks(client, latest, params) {
     return allLogs;
 }
 
+function hydrateIndexedTransactions(rawTxs = []) {
+    return rawTxs.map(tx => ({
+        ...tx,
+        amount: BigInt(tx.amount ?? 0),
+        blockNumber: BigInt(tx.blockNumber ?? 0),
+        ...(tx.retiredAmount != null ? { retiredAmount: BigInt(tx.retiredAmount) } : {}),
+    }));
+}
+
+function hydrateIndexedBalanceLogs(rawLogs = []) {
+    return rawLogs.map(log => ({
+        ...log,
+        blockNumber: BigInt(log.blockNumber ?? 0),
+        args: {
+            ...(log.args ?? {}),
+            ...(log.args?.id != null ? { id: BigInt(log.args.id) } : {}),
+            ...(log.args?.value != null ? { value: BigInt(log.args.value) } : {}),
+            ...(Array.isArray(log.args?.ids) ? { ids: log.args.ids.map(x => BigInt(x)) } : {}),
+            ...(Array.isArray(log.args?.values) ? { values: log.args.values.map(x => BigInt(x)) } : {}),
+        },
+    }));
+}
+
+function hydrateIndexedSummary(rawSummary) {
+    if (!rawSummary) return null;
+    return {
+        totalReceived: BigInt(rawSummary.totalReceived ?? 0),
+        totalSent: BigInt(rawSummary.totalSent ?? 0),
+        totalMinted: BigInt(rawSummary.totalMinted ?? 0),
+        totalRetired: BigInt(rawSummary.totalRetired ?? 0),
+        totalDebt: BigInt(rawSummary.totalDebt ?? 0),
+    };
+}
+
 export function useUserTransactions() {
     const { address, isConnected } = useAccount();
 
-    const [history, setHistory] = useState({ transactions: [], balanceLogs: [] });
-    const { transactions, balanceLogs } = history;
-    const summary = useMemo(() => computeTransactionSummary(transactions), [transactions]);
+    const [history, setHistory] = useState({ transactions: [], balanceLogs: [], indexedSummary: null });
+    const { transactions, balanceLogs, indexedSummary } = history;
+    const computedSummary = useMemo(() => computeTransactionSummary(transactions), [transactions]);
+    const summary = indexedSummary ?? computedSummary;
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
     const [tick, setTick] = useState(0);
 
     const fetchTransactions = useCallback(async () => {
-        if (!isConnected || !address || TOKEN_ADDR === '0x0') {
-            setHistory({ transactions: [], balanceLogs: [] });
+        if (!isConnected || !address) {
+            setHistory({ transactions: [], balanceLogs: [], indexedSummary: null });
             setLoading(false);
             return;
         }
@@ -84,9 +114,31 @@ export function useUserTransactions() {
         setLoading(true);
         setError(null);
 
+        const useIndexer = import.meta.env.VITE_USE_INDEXER !== 'false';
+        if (useIndexer) {
+            try {
+                const data = await apiGet(`/api/events/history/${address}?limit=200`);
+                if (data?.success) {
+                    setHistory({
+                        transactions: hydrateIndexedTransactions(data.transactions),
+                        balanceLogs: hydrateIndexedBalanceLogs(data.balanceLogs),
+                        indexedSummary: hydrateIndexedSummary(data.summary),
+                    });
+                    setLoading(false);
+                    return;
+                }
+            } catch {
+                // Fall back to direct RPC scanning when indexed API is unavailable
+            }
+        }
+
+        if (TOKEN_ADDR === '0x0') {
+            setHistory({ transactions: [], balanceLogs: [], indexedSummary: null });
+            setLoading(false);
+            return;
+        }
+
         try {
-            // 1. Fetch relevant logs in parallel using Promise.all
-            // Note: We use indexed arguments to filter efficiently at the RPC level.
             const latest = await publicClient.getBlockNumber();
             const logGroups = await Promise.all([
                 getLogsInChunks(publicClient, latest, { address: TOKEN_ADDR, event: CREDITS_AWARDED_ABI, args: { entity: address } }),
@@ -101,10 +153,7 @@ export function useUserTransactions() {
                 getLogsInChunks(publicClient, latest, { address: TOKEN_ADDR, event: TRANSFER_BATCH_ABI, args: { to: address } }),
             ]);
 
-            // 2. Combine all raw logs
             const allLogs = logGroups.flat();
-
-            // 3. Deduplicate by unique id (txHash-logIndex)
             const uniqueMap = new Map();
             for (const log of allLogs) {
                 const id = `${log.transactionHash}-${log.logIndex}`;
@@ -114,31 +163,24 @@ export function useUserTransactions() {
             }
 
             const uniqueLogs = Array.from(uniqueMap.values());
-
-            // 4. Normalize and sort
             const txs = normalizeTransactions(uniqueLogs, address, { marketplaceAddress: MARKETPLACE_ADDR });
-
-            // Sort newest first
             txs.sort((a, b) => Number(b.blockNumber - a.blockNumber));
 
-            // Balance history includes burns and transfers without a custom action event.
             const transfers = uniqueLogs.filter(log => log.eventName === 'TransferSingle' || log.eventName === 'TransferBatch');
             const blockNumbers = [...new Set(uniqueLogs.map(log => log.blockNumber))];
             const blockCache = new Map();
 
-            // Batch fetch timestamps
             await Promise.all(
                 blockNumbers.map(async (bn) => {
                     try {
                         const block = await publicClient.getBlock({ blockNumber: bn });
-                        blockCache.set(bn, Number(block.timestamp) * 1000); // ms
+                        blockCache.set(bn, Number(block.timestamp) * 1000);
                     } catch {
                         blockCache.set(bn, null);
                     }
                 })
             );
 
-            // Hydrate timestamps
             txs.forEach(tx => {
                 tx.timestamp = blockCache.get(tx.blockNumber) ?? null;
             });
@@ -146,6 +188,7 @@ export function useUserTransactions() {
             setHistory({
                 transactions: txs,
                 balanceLogs: transfers.map(log => ({ ...log, timestamp: blockCache.get(log.blockNumber) })),
+                indexedSummary: null,
             });
         } catch (err) {
             console.error('[useUserTransactions]', err);
@@ -155,7 +198,6 @@ export function useUserTransactions() {
         }
     }, [address, isConnected]);
 
-    // Auto-refresh interval
     useEffect(() => {
         fetchTransactions();
         const interval = setInterval(() => setTick(t => t + 1), REFRESH_INTERVAL_MS);
