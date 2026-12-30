@@ -302,7 +302,7 @@ describe('VerifyTransaction, PublicDashboard link, and public /verify route', ()
 
         render(<App />);
 
-        expect(screen.getByText('Public Verification Node')).toBeInTheDocument();
+        expect(await screen.findByText('Public Verification Node')).toBeInTheDocument();
         expect(screen.queryByText('Welcome back')).not.toBeInTheDocument();
 
         await waitFor(() => {

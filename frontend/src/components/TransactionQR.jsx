@@ -29,43 +29,38 @@ export function TransactionQR({ txHash }) {
     if (!txHash) return null;
 
     return (
-        <div className="flex flex-col items-center p-6 bg-slate-800/80 border border-slate-700/80 rounded-2xl shadow-xl max-w-sm mx-auto">
-            <div className="flex items-center gap-3 mb-6">
-                <div className="w-10 h-10 rounded-full bg-green-900/50 text-green-400 flex items-center justify-center border border-green-700">
-                    ✓
-                </div>
-                <h3 className="text-xl font-bold text-white">Purchase Successful</h3>
+        <div className="txqr-card">
+            <div className="txqr-header">
+                <div className="txqr-check">✓</div>
+                <h3 className="txqr-title">Purchase Successful</h3>
             </div>
 
-            <div className="p-3 bg-white rounded-xl shadow-inner mb-6 relative group transition-transform hover:scale-105">
+            <div className="txqr-frame">
                 {loading || !qrDataUrl ? (
-                    <div className="w-[250px] h-[250px] bg-slate-200 animate-pulse rounded-lg flex items-center justify-center">
-                        <span className="text-slate-400 font-medium">Generating QR...</span>
+                    <div className="txqr-placeholder">
+                        <span>Generating QR...</span>
                     </div>
                 ) : (
                     <img
                         src={qrDataUrl}
                         alt="Transaction Verification QR"
-                        className="w-[250px] h-[250px] object-contain rounded-lg"
+                        className="txqr-img"
                     />
                 )}
             </div>
 
-            <p className="text-sm text-slate-400 text-center mb-6">
+            <p className="txqr-desc">
                 Scan this QR code using the CarboCred verification portal to trustlessly validate this transaction on-chain.
             </p>
 
-            <div className="w-full flex flex-col gap-3">
-                <div className="flex items-center bg-slate-900 rounded-lg border border-slate-700 overflow-hidden">
-                    <div className="px-3 py-2 bg-slate-800 text-slate-400 text-xs font-mono border-r border-slate-700">
-                        TX
-                    </div>
-                    <div className="px-3 py-2 text-sm font-mono text-slate-300 truncate flex-1">
-                        {txHash}
-                    </div>
+            <div className="txqr-actions">
+                <div className="txqr-hash-bar">
+                    <div className="txqr-hash-tag">TX</div>
+                    <div className="txqr-hash-value">{txHash}</div>
                     <button
+                        type="button"
                         onClick={handleCopy}
-                        className="px-4 py-2 bg-slate-700 hover:bg-slate-600 text-white text-sm font-medium transition-colors"
+                        className="txqr-copy-btn"
                         title="Copy Hash"
                     >
                         {copied ? 'Copied' : 'Copy'}
@@ -76,7 +71,7 @@ export function TransactionQR({ txHash }) {
                     <a
                         href={qrDataUrl}
                         download={`carbocred-tx-${txHash.slice(0, 8)}.png`}
-                        className="w-full flex items-center justify-center gap-2 py-3 bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-lg transition-colors"
+                        className="txqr-download-btn"
                     >
                         <span>⬇️</span> Download QR Code Image
                     </a>

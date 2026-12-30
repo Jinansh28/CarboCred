@@ -1,16 +1,17 @@
-# CarboCred — Deployment & Linkage Guide
+# CarboCred — Deployment & Setup Guide
 
 ## Prerequisites
-- Node.js 18+, npm 9+
-- MetaMask browser extension
+- Node.js 22+, npm 10+
+- MongoDB 6+ (local `mongodb://127.0.0.1:27017/carbocred` or MongoDB Atlas)
+- MetaMask browser extension (for wallet transactions; public `/verify` and `/public-dashboard.html` work without a wallet or login)
 - (Testnet) Alchemy or Infura account for Sepolia
 
 ---
 
-## Step 1 — Compile Contracts
+## Step 1 — Install Dependencies & Compile Contracts
 
 ```bash
-cd d:/Projects/CarboCred
+npm install
 npx hardhat compile
 ```
 
@@ -18,7 +19,7 @@ You should see: `Compiled X Solidity files successfully`.
 
 ---
 
-## Step 2 — Local Development (Hardhat Node)
+## Step 2 — Local Development (Hardhat Node + MongoDB)
 
 ### 2a. Start the local blockchain
 
@@ -26,7 +27,7 @@ You should see: `Compiled X Solidity files successfully`.
 npx hardhat node
 ```
 
-Keep this terminal open. Note the private keys printed — use them in MetaMask.
+Keep this terminal open. Note the test account private keys printed — you can import one into MetaMask.
 
 ### 2b. Deploy contracts (new terminal)
 
@@ -34,16 +35,15 @@ Keep this terminal open. Note the private keys printed — use them in MetaMask.
 npx hardhat run scripts/deploy.js --network localhost
 ```
 
-Output example:
+Example output:
 ```
 [1/4] Deploying CarbonCreditToken...  →  0xABCD...1234
 [2/4] Deploying CarbonMarketplace...  →  0xEF01...5678
 [3/4] MARKETPLACE_ROLE granted.
 [4/4] BACKEND_ROLE granted.
-
-  CARBON_CREDIT_TOKEN_ADDRESS=0xABCD...1234
-  MARKETPLACE_ADDRESS=0xEF01...5678
 ```
+
+*(Alternatively, `npx hardhat run scripts/getAddresses.js --network localhost` writes `addresses.json` at the repo root for local automation.)*
 
 ### 2c. Configure backend environment
 
@@ -52,80 +52,103 @@ cp backend/.env.example backend/.env
 ```
 
 Edit `backend/.env`:
-```
+```env
 RPC_URL=ws://127.0.0.1:8545
-BACKEND_PRIVATE_KEY=<account-0 private key from hardhat node output>
+BACKEND_PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
 CARBON_CREDIT_TOKEN_ADDRESS=<from deploy output>
 MARKETPLACE_ADDRESS=<from deploy output>
+PORT=4000
+CORS_ORIGIN=http://localhost:3000
+MONGO_URI=mongodb://127.0.0.1:27017/carbocred
+JWT_SECRET=<long-random-secret>
 ```
 
-### 2d. Configure frontend environment
-
+Generate a strong `JWT_SECRET` with:
 ```bash
-cp frontend/.env.example frontend/.env.local
+node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 ```
 
-Edit `frontend/.env.local`:
-```
-NEXT_PUBLIC_CARBON_CREDIT_TOKEN_ADDRESS=<from deploy output>
-NEXT_PUBLIC_MARKETPLACE_ADDRESS=<from deploy output>
-NEXT_PUBLIC_BACKEND_WS_URL=ws://localhost:4000
-NEXT_PUBLIC_CHAIN_ID=31337
-```
+### 2d. Seed an admin user & optional local credits
 
-### 2e. Install backend dependencies & start
-
+Public signup (`/auth/register`) always creates a standard `USER` account. Create or promote an `ADMIN` account using the backend CLI:
 ```bash
 cd backend
 npm install
+node scripts/seedAdmin.js --email admin@carbocred.local --password your-strong-password
+```
+
+To mint initial local development credits to Hardhat Account #0 (requires `addresses.json` from `scripts/getAddresses.js`):
+```bash
+npx hardhat run scripts/seedLocal.js --network localhost
+```
+
+### 2e. Start backend
+
+```bash
+cd backend
 node index.js
 ```
 
-### 2f. Start frontend
+The backend runs on `http://localhost:4000` (REST + WebSocket relay) with `/health` and `/ready` probes and incremental MongoDB event indexing (`ChainEvent` / `SyncState`).
+
+### 2f. Configure & start frontend
 
 ```bash
+cp frontend/.env.example frontend/.env
+```
+
+Edit `frontend/.env`:
+```env
+VITE_CARBON_CREDIT_TOKEN_ADDRESS=<from deploy output>
+VITE_MARKETPLACE_ADDRESS=<from deploy output>
+VITE_CHAIN_ID=31337
+VITE_RPC_URL=http://127.0.0.1:8545
+VITE_BACKEND_URL=http://localhost:4000
+VITE_BACKEND_WS_URL=ws://localhost:4000
+```
+
+Install dependencies and start Vite:
+```bash
 cd frontend
+npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+Open:
+- Main Marketplace App: [http://localhost:3000](http://localhost:3000)
+- Public Emissions Dashboard (no login/wallet): [http://localhost:3000/public-dashboard.html](http://localhost:3000/public-dashboard.html)
+- Public Transaction / QR Verification (no login/wallet): [http://localhost:3000/verify](http://localhost:3000/verify)
 
 ### 2g. Connect MetaMask to Hardhat localhost
 
 - Network name: `Hardhat Local`
 - RPC URL: `http://127.0.0.1:8545`
 - Chain ID: `31337`
-- Import an account using a private key from the Hardhat node output.
+- Currency symbol: `ETH`
 
 ---
 
-## Step 3 — Award Credits via Backend (Testing)
+## Step 3 — Verification & Automated Test Commands
 
-Once the backend is running, call the REST API:
+Run the full CI test matrix locally:
 
 ```bash
-# Award green energy credits to an address
-curl -X POST http://localhost:4000/award \
-  -H "Content-Type: application/json" \
-  -d '{"entity":"0xYOUR_ADDRESS","amount":500,"reason":"Solar Q1 2025"}'
+# Smart contracts (from repo root)
+npm test
 
-# Record emission debt
-curl -X POST http://localhost:4000/debt \
-  -H "Content-Type: application/json" \
-  -d '{"entity":"0xANOTHER_ADDRESS","amount":200,"reason":"Factory Jan 2025"}'
+# Backend tests + production audit
+cd backend && npm test && npm audit --omit=dev
 
-# Check net position
-curl http://localhost:4000/position/0xYOUR_ADDRESS
+# Frontend lint + Vitest suite + production Vite build
+cd frontend && npm run lint && npm test && npm run build
 ```
-
-The frontend dashboard will update live via WebSocket.
 
 ---
 
 ## Step 4 — Sepolia Testnet Deployment
 
 ### 4a. Get test ETH
-[https://sepoliafaucet.com](https://sepoliafaucet.com)
+Use a Sepolia faucet (e.g. [https://sepoliafaucet.com](https://sepoliafaucet.com)).
 
 ### 4b. Configure root `.env`
 
@@ -133,7 +156,7 @@ The frontend dashboard will update live via WebSocket.
 cp .env.example .env
 ```
 
-```
+```env
 DEPLOYER_PRIVATE_KEY=0x<your_deployer_private_key>
 SEPOLIA_RPC_URL=https://eth-sepolia.g.alchemy.com/v2/<YOUR_ALCHEMY_KEY>
 ETHERSCAN_API_KEY=<YOUR_ETHERSCAN_KEY>
@@ -145,43 +168,41 @@ ETHERSCAN_API_KEY=<YOUR_ETHERSCAN_KEY>
 npx hardhat run scripts/deploy.js --network sepolia
 ```
 
-### 4d. Verify contracts (optional)
+### 4d. Verify contracts on Etherscan (optional)
 
 ```bash
 npx hardhat verify --network sepolia <CARBON_CREDIT_TOKEN_ADDRESS> <admin_address> "https://carbocred.io/meta/{id}.json"
-npx hardhat verify --network sepolia <MARKETPLACE_ADDRESS> <token_address> <admin_address>
+npx hardhat verify --network sepolia <MARKETPLACE_ADDRESS> <CARBON_CREDIT_TOKEN_ADDRESS>
 ```
 
 ### 4e. Update environment files
-Replace all contract addresses in `backend/.env` and `frontend/.env.local` with Sepolia addresses. Update `NEXT_PUBLIC_CHAIN_ID=11155111`.
+Update `RPC_URL`, `CARBON_CREDIT_TOKEN_ADDRESS`, and `MARKETPLACE_ADDRESS` in `backend/.env`, and update `VITE_CARBON_CREDIT_TOKEN_ADDRESS`, `VITE_MARKETPLACE_ADDRESS`, `VITE_RPC_URL`, and `VITE_CHAIN_ID=11155111` in `frontend/.env`.
 
 ---
 
 ## Architecture Summary
 
 ```
-                    ┌──────────────────────┐
-                    │   Ethereum / Sepolia  │
-                    │                      │
-                    │  CarbonCreditToken   │  ← ERC-1155 (ID 0 = credits, ID 1 = debt)
-                    │  CarbonMarketplace   │  ← ETH-based P2P trading
-                    └──────────┬───────────┘
-                               │ events / calls
-               ┌───────────────┴──────────────┐
-               │         Backend (Node.js)      │
-               │  ethers.js event listeners     │
-               │  WebSocket broadcaster         │
-               │  BACKEND_ROLE signer           │
-               │  REST API (/award /debt /pos)  │
-               └───────────────┬──────────────┘
-                               │ ws:// + http://
-               ┌───────────────┴──────────────┐
-               │       Frontend (Next.js)       │
-               │  wagmi + viem                  │
-               │  ERC-1155 balance reads        │
-               │  List / Buy / Cancel txns      │
-               │  Real-time WebSocket feed      │
-               └──────────────────────────────┘
+                    ┌──────────────────────────────────────────┐
+                    │       Ethereum (Hardhat / Sepolia)       │
+                    │  CarbonCreditToken  (ERC-1155 0 & 1)     │
+                    │  CarbonMarketplace  (ETH settlement)     │
+                    └────────────────────┬─────────────────────┘
+                                         │ RPC / WSS events
+                    ┌────────────────────┴─────────────────────┐
+                    │       Backend (Express + MongoDB)        │
+                    │  Incremental ChainSync + WS broadcaster  │
+                    │  JWT auth, EIP-191 profile linking       │
+                    │  Admin request queue + serialized signer │
+                    │  Indexed /api/events/* & /ready probes   │
+                    └────────────────────┬─────────────────────┘
+                                         │ http:// + ws://
+                    ┌────────────────────┴─────────────────────┐
+                    │       Frontend (Vite + React 19)         │
+                    │  wagmi v3 + viem v2                      │
+                    │  Marketplace, Analytics, History, Admin  │
+                    │  Public Dashboard & /verify QR node      │
+                    └──────────────────────────────────────────┘
 ```
 
 ---

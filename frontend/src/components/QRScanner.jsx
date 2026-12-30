@@ -84,48 +84,53 @@ export function QRScanner({ onScanSuccess }) {
     };
 
     return (
-        <div className="flex flex-col items-center bg-slate-800/80 border border-slate-700/80 rounded-2xl shadow-xl w-full max-w-md mx-auto overflow-hidden">
-
+        <div className="qr-card">
             {/* Header */}
-            <div className="w-full bg-slate-900 border-b border-slate-700 p-4 flex items-center gap-3">
-                <span className="text-xl">🖼️</span>
-                <h3 className="text-white font-semibold">Upload QR Image</h3>
+            <div className="qr-header">
+                <span className="qr-header-icon">🖼️</span>
+                <h3 className="qr-header-title">Upload QR Image</h3>
             </div>
 
             {/* Drop Zone / Preview */}
-            <div className="w-full p-6 flex flex-col items-center gap-4">
+            <div className="qr-body">
                 {!preview ? (
                     <div
                         onClick={() => inputRef.current?.click()}
-                        className="w-full border-2 border-dashed border-slate-600 hover:border-blue-500 rounded-xl p-10 flex flex-col items-center gap-3 cursor-pointer transition-colors group"
+                        className="qr-dropzone"
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') inputRef.current?.click();
+                        }}
                     >
-                        <div className="text-5xl group-hover:scale-110 transition-transform">📁</div>
-                        <p className="text-slate-300 font-medium">Click to upload QR image</p>
-                        <p className="text-slate-500 text-sm">PNG, JPG, WEBP supported</p>
+                        <div className="qr-dropzone-icon">📁</div>
+                        <p className="qr-dropzone-title">Click to upload QR image</p>
+                        <p className="qr-dropzone-sub">PNG, JPG, WEBP supported</p>
                     </div>
                 ) : (
-                    <div className="relative w-full flex flex-col items-center gap-3">
+                    <div className="qr-preview-wrap">
                         <img
                             src={preview}
                             alt="Uploaded QR"
-                            className="w-56 h-56 object-contain rounded-xl border border-slate-600 bg-white p-2 shadow"
+                            className="qr-preview-img"
                         />
                         {status === 'decoding' && (
-                            <div className="text-blue-400 text-sm animate-pulse">🔍 Scanning for QR code...</div>
+                            <div className="qr-status-decoding">🔍 Scanning for QR code...</div>
                         )}
                         {status === 'success' && (
-                            <div className="flex items-center gap-2 text-green-400 text-sm font-semibold">
+                            <div className="qr-status-success">
                                 <span>✅</span> QR decoded! Verifying on-chain...
                             </div>
                         )}
                         {status === 'error' && (
-                            <div className="flex items-center gap-2 text-red-400 text-sm font-medium text-center px-2">
+                            <div className="qr-status-error">
                                 <span>❌</span> {errorMsg}
                             </div>
                         )}
                         <button
+                            type="button"
                             onClick={reset}
-                            className="mt-1 text-sm text-slate-400 hover:text-white underline transition-colors"
+                            className="qr-reset-btn"
                         >
                             Upload a different image
                         </button>
@@ -137,18 +142,18 @@ export function QRScanner({ onScanSuccess }) {
                     ref={inputRef}
                     type="file"
                     accept="image/*"
-                    className="hidden"
+                    className="qr-hidden"
                     onChange={handleFileChange}
                 />
 
                 {/* Hidden canvas for decoding */}
-                <canvas ref={canvasRef} className="hidden" />
+                <canvas ref={canvasRef} className="qr-hidden" />
             </div>
 
             {/* Footer hint */}
             {!preview && (
-                <div className="w-full px-6 pb-5 text-center">
-                    <p className="text-slate-500 text-xs">
+                <div className="qr-footer">
+                    <p className="qr-footer-text">
                         Upload the QR code image downloaded from the Purchase Success page.
                     </p>
                 </div>

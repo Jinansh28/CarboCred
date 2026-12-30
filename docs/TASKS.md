@@ -153,7 +153,7 @@
   - **Acceptance Criteria:** Restarting Hardhat/RPC or dropping WSS recovers missed events without duplicates; dashboard queries load in 1 HTTP call.
   - **Verification:** Integration test replaying overlapping block ranges asserts zero duplicate `ChainEvent` docs and matching stats.
 
-- [ ] **M4.3 — Frontend Bundle Optimization, Remove Tailwind CDN & Update Docs** *(Refs: P2-4)*
+- [x] **M4.3 — Frontend Bundle Optimization, Remove Tailwind CDN & Update Docs** *(Refs: P2-4)*
   - **Steps:**
     1. Remove `<script src="https://cdn.tailwindcss.com">` from `frontend/index.html` and replace Tailwind classes in `PurchaseSuccess.jsx`, `QRScanner.jsx`, `TransactionQR.jsx`, `UserTransactionTable.jsx` with `--obs-*` CSS classes (fixing light-theme contrast on `VerifyTransaction.jsx`).
     2. Lazy-load `AdminDashboard`, `BusinessAnalytics`, `VerifyTransaction`, `UserTransactions` with `React.lazy` + `Suspense`, and add `manualChunks` in `frontend/vite.config.js`.

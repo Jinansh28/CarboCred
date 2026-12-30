@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, lazy, Suspense } from 'react'
 import { useAccount, useConnect, useDisconnect, useChainId, useSwitchChain, useConnectors } from 'wagmi'
 import { targetChain } from './lib/chainConfig'
 import { useEntityPosition } from './hooks/useEntityPosition'
@@ -11,17 +11,22 @@ import { calculateCredits } from './lib/carbonCalculator'
 import { ListingStatus } from './lib/contracts'
 import { BusinessOnboardingModal } from './components/BusinessOnboardingModal'
 import { SpotlightCard } from './components/SpotlightCard'
-import UserTransactions from './pages/UserTransactions'
-import BusinessAnalytics from './pages/BusinessAnalytics'
-import AdminDashboard from './pages/AdminDashboard'
 import MarketplacePage from './pages/MarketplacePage'
 import PurchaseSuccess from './pages/PurchaseSuccess'
-import VerifyTransaction from './pages/VerifyTransaction'
 import LoginPage from './pages/LoginPage'
 import SignupPage from './pages/SignupPage'
 import { useAuth } from './context/AuthContext'
 import ThemeToggle from './components/ThemeToggle'
 import './App.css'
+
+const UserTransactions = lazy(() => import('./pages/UserTransactions'))
+const BusinessAnalytics = lazy(() => import('./pages/BusinessAnalytics'))
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard'))
+const VerifyTransaction = lazy(() => import('./pages/VerifyTransaction'))
+
+function RouteFallback() {
+  return <div className="app-lazy-fallback">Loading view…</div>
+}
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -173,10 +178,12 @@ export default function App() {
   if (isVerifyRoute) {
     return (
       <main className="app">
-        <VerifyTransaction
-          initialHash={verifyTxParam}
-          onReturnHome={() => { window.location.href = '/' }}
-        />
+        <Suspense fallback={<RouteFallback />}>
+          <VerifyTransaction
+            initialHash={verifyTxParam}
+            onReturnHome={() => { window.location.href = '/' }}
+          />
+        </Suspense>
       </main>
     )
   }
@@ -269,13 +276,21 @@ export default function App() {
       />
 
       {currentView === 'admin' ? (
-        <AdminDashboard token={token} />
+        <Suspense fallback={<RouteFallback />}>
+          <AdminDashboard token={token} />
+        </Suspense>
       ) : currentView === 'analytics' ? (
-        <BusinessAnalytics />
+        <Suspense fallback={<RouteFallback />}>
+          <BusinessAnalytics />
+        </Suspense>
       ) : currentView === 'history' ? (
-        <UserTransactions />
+        <Suspense fallback={<RouteFallback />}>
+          <UserTransactions />
+        </Suspense>
       ) : currentView === 'verify' ? (
-        <VerifyTransaction onReturnHome={() => setCurrentView('marketplace')} />
+        <Suspense fallback={<RouteFallback />}>
+          <VerifyTransaction onReturnHome={() => setCurrentView('marketplace')} />
+        </Suspense>
       ) : currentView === 'purchase-success' ? (
         <PurchaseSuccess
           txHash={lastTxHash}

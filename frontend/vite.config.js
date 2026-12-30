@@ -21,7 +21,35 @@ export default defineConfig({
         main: resolve(__dirname, 'index.html'),
         publicDashboard: resolve(__dirname, 'public-dashboard.html'),
       },
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined
+          if (
+            id.includes('/react/') ||
+            id.includes('/react-dom/') ||
+            id.includes('\\react\\') ||
+            id.includes('\\react-dom\\')
+          ) {
+            return 'react-vendor'
+          }
+          if (id.includes('viem') || id.includes('/ox/') || id.includes('\\ox\\')) {
+            return 'viem-vendor'
+          }
+          if (id.includes('wagmi') || id.includes('@wagmi') || id.includes('@tanstack')) {
+            return 'wagmi-vendor'
+          }
+          if (id.includes('recharts') || id.includes('d3-') || id.includes('victory-vendor')) {
+            return 'charts-vendor'
+          }
+          if (id.includes('framer-motion') || id.includes('motion-')) {
+            return 'motion-vendor'
+          }
+          if (id.includes('jsqr') || id.includes('qrcode')) {
+            return 'qr-vendor'
+          }
+          return undefined
+        },
+      },
     },
   },
 })
-

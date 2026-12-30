@@ -167,3 +167,450 @@ button {
   font-family: inherit;
   cursor: pointer;
 }
+
+/* ── PurchaseSuccess, QRScanner & TransactionQR (--obs-* tokens) ────────── */
+.ps-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 50vh;
+  text-align: center;
+  padding: 2rem 1rem;
+}
+
+.ps-empty-icon {
+  font-size: 2.5rem;
+  margin-bottom: 1rem;
+}
+
+.ps-empty-title {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--obs-text-1);
+  margin: 0 0 0.5rem;
+}
+
+.ps-empty-text {
+  color: var(--obs-text-2);
+  max-width: 28rem;
+  margin: 0 auto 1.5rem;
+}
+
+.ps-page {
+  max-width: 56rem;
+  margin: 0 auto;
+  padding: 2.5rem 1rem;
+}
+
+.ps-hero {
+  text-align: center;
+  margin-bottom: 2.5rem;
+}
+
+.ps-hero-title {
+  font-size: clamp(2rem, 4vw, 2.75rem);
+  font-weight: 800;
+  background: linear-gradient(135deg, var(--obs-text-1) 30%, var(--obs-green) 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  margin: 0 0 0.75rem;
+}
+
+.ps-hero-sub {
+  font-size: 1.05rem;
+  color: var(--obs-text-2);
+  margin: 0;
+}
+
+.ps-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 2rem;
+  align-items: start;
+}
+
+.ps-card {
+  background: var(--obs-surface);
+  border: 1px solid var(--obs-border);
+  border-radius: 1rem;
+  padding: 2rem;
+  backdrop-filter: blur(20px);
+}
+
+.ps-card-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--obs-text-1);
+  margin: 0 0 1.5rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--obs-border);
+}
+
+.ps-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  color: var(--obs-text-2);
+}
+
+.ps-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+
+.ps-row--top-border {
+  padding-top: 1rem;
+  border-top: 1px solid var(--obs-border);
+}
+
+.ps-label {
+  color: var(--obs-text-3);
+}
+
+.ps-val-mono {
+  font-family: monospace;
+  color: var(--obs-text-1);
+}
+
+.ps-status-pill {
+  color: var(--obs-green);
+  background: var(--obs-green-dim);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  border-radius: 0.375rem;
+  padding: 0.15rem 0.55rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.ps-btn-back {
+  width: 100%;
+  margin-top: 2rem;
+  padding: 0.75rem 1.25rem;
+  background: var(--obs-surface-2);
+  border: 1px solid var(--obs-border);
+  border-radius: 0.6rem;
+  color: var(--obs-text-1);
+  font-weight: 600;
+  font-size: 0.95rem;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.ps-btn-back:hover {
+  background: var(--obs-surface-hover);
+  border-color: var(--obs-border-hover);
+}
+
+.ps-qr-col {
+  display: flex;
+  justify-content: center;
+}
+
+/* ── TransactionQR ─────────────────────────────────────────────────────── */
+.txqr-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 1.5rem;
+  background: var(--obs-surface);
+  border: 1px solid var(--obs-border);
+  border-radius: 1rem;
+  max-width: 24rem;
+  width: 100%;
+  margin: 0 auto;
+  backdrop-filter: blur(20px);
+}
+
+.txqr-header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+}
+
+.txqr-check {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 9999px;
+  background: var(--obs-green-dim);
+  color: var(--obs-green);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+}
+
+.txqr-title {
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: var(--obs-text-1);
+  margin: 0;
+}
+
+.txqr-frame {
+  padding: 0.75rem;
+  background: #ffffff;
+  border-radius: 0.75rem;
+  border: 1px solid var(--obs-border);
+  margin-bottom: 1.25rem;
+}
+
+.txqr-placeholder {
+  width: 250px;
+  height: 250px;
+  background: var(--obs-surface-2);
+  border-radius: 0.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--obs-text-3);
+  font-weight: 500;
+}
+
+.txqr-img {
+  width: 250px;
+  height: 250px;
+  object-fit: contain;
+  border-radius: 0.5rem;
+  display: block;
+}
+
+.txqr-desc {
+  font-size: 0.85rem;
+  color: var(--obs-text-2);
+  text-align: center;
+  margin: 0 0 1.25rem;
+}
+
+.txqr-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.txqr-hash-bar {
+  display: flex;
+  align-items: center;
+  background: var(--obs-surface-2);
+  border: 1px solid var(--obs-border);
+  border-radius: 0.55rem;
+  overflow: hidden;
+}
+
+.txqr-hash-tag {
+  padding: 0.5rem 0.75rem;
+  background: var(--obs-surface);
+  color: var(--obs-text-3);
+  font-size: 0.75rem;
+  font-family: monospace;
+  border-right: 1px solid var(--obs-border);
+}
+
+.txqr-hash-value {
+  padding: 0.5rem 0.75rem;
+  font-size: 0.82rem;
+  font-family: monospace;
+  color: var(--obs-text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.txqr-copy-btn {
+  padding: 0.5rem 0.9rem;
+  background: var(--obs-surface);
+  border: none;
+  border-left: 1px solid var(--obs-border);
+  color: var(--obs-text-1);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.txqr-copy-btn:hover {
+  background: var(--obs-surface-hover);
+}
+
+.txqr-download-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  background: var(--obs-blue);
+  color: #ffffff;
+  font-weight: 600;
+  border-radius: 0.55rem;
+}
+
+.txqr-download-btn:hover {
+  color: #ffffff;
+  opacity: 0.92;
+}
+
+/* ── QRScanner ─────────────────────────────────────────────────────────── */
+.qr-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: var(--obs-surface);
+  border: 1px solid var(--obs-border);
+  border-radius: 1rem;
+  width: 100%;
+  max-width: 28rem;
+  margin: 0 auto;
+  overflow: hidden;
+}
+
+.qr-header {
+  width: 100%;
+  background: var(--obs-surface-2);
+  border-bottom: 1px solid var(--obs-border);
+  padding: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.qr-header-icon {
+  font-size: 1.25rem;
+}
+
+.qr-header-title {
+  color: var(--obs-text-1);
+  font-weight: 600;
+  margin: 0;
+  font-size: 1rem;
+}
+
+.qr-body {
+  width: 100%;
+  padding: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+}
+
+.qr-dropzone {
+  width: 100%;
+  border: 2px dashed var(--obs-border-hover);
+  border-radius: 0.75rem;
+  padding: 2.5rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.65rem;
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.qr-dropzone:hover {
+  border-color: var(--obs-blue);
+  background: var(--obs-surface-2);
+}
+
+.qr-dropzone-icon {
+  font-size: 2.75rem;
+}
+
+.qr-dropzone-title {
+  color: var(--obs-text-1);
+  font-weight: 600;
+  margin: 0;
+}
+
+.qr-dropzone-sub {
+  color: var(--obs-text-3);
+  font-size: 0.85rem;
+  margin: 0;
+}
+
+.qr-preview-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.qr-preview-img {
+  width: 14rem;
+  height: 14rem;
+  object-fit: contain;
+  border-radius: 0.75rem;
+  border: 1px solid var(--obs-border);
+  background: #ffffff;
+  padding: 0.5rem;
+}
+
+.qr-status-decoding {
+  color: var(--obs-blue);
+  font-size: 0.875rem;
+}
+
+.qr-status-success {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--obs-green);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.qr-status-error {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--obs-red);
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-align: center;
+}
+
+.qr-reset-btn {
+  margin-top: 0.25rem;
+  font-size: 0.85rem;
+  color: var(--obs-text-2);
+  background: transparent;
+  border: none;
+  text-decoration: underline;
+}
+
+.qr-reset-btn:hover {
+  color: var(--obs-text-1);
+}
+
+.qr-hidden {
+  display: none;
+}
+
+.qr-footer {
+  width: 100%;
+  padding: 0 1.5rem 1.25rem;
+  text-align: center;
+}
+
+.qr-footer-text {
+  color: var(--obs-text-3);
+  font-size: 0.75rem;
+  margin: 0;
+}
+
+/* ── Suspense / Lazy Route Fallback ────────────────────────────────────── */
+.app-lazy-fallback {
+  min-height: 45vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--obs-text-2);
+  font-size: 0.95rem;
+  padding: 2rem;
+}

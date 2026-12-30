@@ -1,7 +1,7 @@
 # CarboCred
 
 Decentralised carbon credit marketplace built on Ethereum (ERC-1155).  
-Track green energy generation, carbon emission debt, and trade offset credits peer-to-peer.
+Track green energy generation, carbon emission debt, and trade offset credits peer-to-peer with trustless on-chain verification.
 
 ---
 
@@ -26,52 +26,84 @@ Balances are stored as two **ERC-1155** token types:
 ```
 CarboCred/
 ├── contracts/
-│   ├── CarbonCreditToken.sol   # ERC-1155 multi-token registry
-│   └── CarbonMarketplace.sol   # P2P credit marketplace (ETH payment)
+│   ├── CarbonCreditToken.sol          # ERC-1155 multi-token registry (credits + soulbound debt)
+│   └── CarbonMarketplace.sol          # P2P credit marketplace with ETH settlement & auto-offset
 ├── scripts/
-│   └── deploy.js               # Two-step deploy + role setup
+│   ├── deploy.js                      # Two-step contract deploy + role setup (ESM)
+│   ├── getAddresses.js                # Local Hardhat deploy writing addresses.json
+│   └── seedLocal.js                   # Local Hardhat dev credit seeding script
 ├── test/
-│   └── CarboCred.test.js       # 25 Hardhat tests
+│   ├── CarboCred.test.js              # Contract unit & integration tests
+│   ├── Deployment.test.js             # Deployment & role setup tests
+│   └── seedLocal.test.js              # Local seeding script tests
 ├── backend/
-│   ├── index.js                # Express + WebSocket server
-│   ├── listener.js             # ethers.js event listeners
-│   └── signer.js               # BACKEND_ROLE wallet functions
-└── frontend/
-    └── src/
-        ├── app/page.tsx            # Dashboard UI
-        ├── hooks/useEntityPosition.ts
-        ├── hooks/useMarketplace.ts
-        ├── hooks/useLiveFeed.ts
-        └── lib/contracts.ts
+│   ├── index.js                       # Express REST API, WebSocket relay & graceful lifecycle
+│   ├── listener.js                    # Start/stop wrapper for chainSync indexer
+│   ├── signer.js                      # Serialized BACKEND_ROLE wallet transactions
+│   ├── scripts/
+│   │   └── seedAdmin.js               # CLI utility to create or promote an ADMIN account
+│   ├── src/
+│   │   ├── config/env.js              # Zod environment validation
+│   │   ├── controllers/               # Entity profile & EIP-191 signature verification
+│   │   ├── middleware/                # JWT auth, admin guard, rate limiters, /ready, errors
+│   │   ├── models/                    # User, CreditRequest, EntityProfile, ChainEvent, SyncState
+│   │   ├── routes/                    # /auth, /entity, /api/requests, /api/events
+│   │   ├── services/chainSync.js      # Incremental MongoDB event indexer + WSS auto-reconnect
+│   │   └── utils/                     # hashAccountId, logger, verifyWalletSignature
+│   └── test/                          # Node test runner + supertest integration tests
+├── frontend/
+│   ├── index.html                     # Main Vite SPA entry
+│   ├── public-dashboard.html          # Standalone public emissions dashboard entry
+│   ├── vite.config.js                 # Vite + Vitest + manualChunks code splitting
+│   └── src/
+│       ├── App.jsx                    # Auth gate, public /verify route, lazy-loaded pages
+│       ├── context/AuthContext.jsx    # JWT auth state & persistence
+│       ├── components/                # Charts, QR generator/scanner, tables, MyRequestsPanel
+│       ├── hooks/                     # wagmi/viem contract hooks, indexed API hooks, WS live feed
+│       ├── lib/                       # chainConfig, wagmiConfig, apiClient, contracts, calculator
+│       ├── pages/                     # Marketplace, History, Analytics, Admin, Verify, Public
+│       ├── styles/                    # Obsidian & Bioluminescence CSS themes (dark + light)
+│       └── utils/                     # Blockchain reader, analytics engine, tx parser, formatters
+├── docs/
+│   └── DEPLOYMENT.md                  # Full local & Sepolia deployment guide
+└── start.ps1                          # One-command Windows local dev stack launcher
 ```
+
+---
 
 ## Quick start
 
-See **[DEPLOYMENT.md](./DEPLOYMENT.md)** for the full setup guide.
+See **[docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md)** for the full setup, MongoDB, admin seeding, and Sepolia guide.
 
 ```bash
-# 1. Compile contracts
+# 1. Install dependencies & compile contracts
+npm install
 npx hardhat compile
 
-# 2. Run tests
-npx hardhat test
+# 2. Run smart contract tests
+npm test
 
-# 3. Local dev
-npx hardhat node
-npx hardhat run scripts/deploy.js --network localhost
+# 3. Backend (requires MongoDB + backend/.env)
+cd backend && npm install
+npm test
+node index.js
 
-# 4. Backend
-cd backend && npm install && node index.js
-
-# 5. Frontend
-cd frontend && npm run dev
+# 4. Frontend
+cd frontend && npm install
+npm run lint && npm test && npm run build
+npm run dev
 ```
+
+On Windows, `./start.ps1` starts a local Hardhat node, deploys contracts, syncs `backend/.env` and `frontend/.env`, seeds initial local credits via `scripts/seedLocal.js`, and launches both backend and frontend.
+
+---
 
 ## Tech stack
 
 | Layer | Technology |
 |---|---|
 | Smart Contracts | Solidity 0.8.24, OpenZeppelin ERC-1155, AccessControl, ReentrancyGuard |
-| Dev / Test | Hardhat 2.x, Chai, ethers.js v6 |
-| Backend | Node.js, Express, ws (WebSocket), ethers.js v6 |
-| Frontend | Next.js 15, wagmi v2, viem, TanStack Query |
+| Contract Tooling | Hardhat 2.x (ESM), Chai, ethers.js v6 |
+| Backend | Node.js 22, Express 4, MongoDB + Mongoose 9, ws, ethers.js v6, JWT, helmet, pino, zod |
+| Frontend | Vite 7, React 19, wagmi v3, viem v2, TanStack Query, Recharts, Framer Motion, jsQR / qrcode |
+| Testing & CI | Hardhat tests, Node `node --test` + Supertest, ESLint 9, Vitest + Testing Library, GitHub Actions |

@@ -1,7 +1,7 @@
 /**
  * src/components/UserTransactionTable.jsx
  *
- * Displays a sortable list of user transactions with Tailwind CSS styling.
+ * Displays a sortable list of user transactions with Obsidian CSS styling.
  * Handles loading states and empty states natively.
  */
 
@@ -34,7 +34,7 @@ function TransactionHash({ hash }) {
 }
 
 function SortIcon({ dir }) {
-    return <span className="ml-1 text-xs opacity-70">{dir === 'asc' ? '↑' : '↓'}</span>;
+    return <span className="tx-sort-icon">{dir === 'asc' ? '↑' : '↓'}</span>;
 }
 
 export function UserTransactionTable({ transactions, loading }) {
