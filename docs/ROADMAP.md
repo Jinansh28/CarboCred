@@ -17,6 +17,39 @@
 
 ---
 
+## Phase 2: Current Priorities (added 2026-12-30)
+
+This is the current plan. The `P0` to `P4` sections below are the first phase, kept as history. Evidence is in [AUDIT_REPORT_2.md](./AUDIT_REPORT_2.md), the check is described in [ML_CHECK_DESIGN.md](./ML_CHECK_DESIGN.md), and steps are in [TASKS.md](./TASKS.md).
+
+**First-phase items that were not fully finished:** `P0-1` (secrets still public), `P0-4` (double mint after a database failure), `P1-6` (wrong network and reverted purchases), `P2-1` (request validation), `P2-3` (start block and reorganisations), `P3-1` (no wallet linking in the interface) and `P3-2` (no retirement button).
+
+| Order | Milestone | Why it comes here | Effort |
+|---|---|---|---|
+| 1 | **M5: Security and data loss** | Exposed credentials, double minting, a bypass of the main marketplace rule, and a remote crash | L in total |
+| 2 | **M6: Structured report** | Without raw values there is nothing to check. Also stops the server trusting browser amounts. | M |
+| 3 | **M7: Rules** | The useful part of the check, and the baseline a model must beat | M |
+| 4 | **M8: Model experiment (offline)** | Answers whether a model adds anything. A "no" is acceptable. | M |
+| 5 | **M9: Connect to approvals** | Admins see reasons and record decisions | M |
+| 6 | **M10: Future features** | Only after the rest works | See below |
+
+M9 depends on M7, not M8. If time is short, skip M8.
+
+**Smallest set worth showing:** the ⭐ tasks in `TASKS.md`: credentials, contract fix, approval recovery, crash fix, safe purchases, wallet ownership, honest text, structured report, rules, and admin decisions.
+
+### Recommended future features
+
+Recovering stuck approvals is not listed here because it is a required fix (`M5.4`).
+
+| Rank | Feature | User's problem | Why it belongs | Code affected | Effort | What you learn | How to demonstrate |
+|---|---|---|---|---|---|---|---|
+| F1 | **Audit trail page:** report, check, decision, transaction | "Why was this credit issued?" | It is the main promise of the project, and the data exists after M9 | Request routes, one page | S | Traceability, access control | Open one credit and follow it back to the electricity figure |
+| F2 | **Random-sequence contract tests** | Users need totals to stay correct after any order of actions | The audit found a rule bypass that example tests missed | `test/` | M | Invariants, property testing | Put the A2-03 bug back and watch the test fail |
+| F3 | **Evidence fingerprints** | The same bill can support two claims | Makes the duplicate rule stronger without storing private files | Report form, model, rule R5 | S | Hashing, privacy by design | Attach one file to two reports |
+| F4 | **Public Sepolia demo** | Reviewers will not install a full stack | Turns a local project into one people can try | Deployment, indexer settings | M | Deployment, key handling | Share a link and a verifiable transaction |
+| F5 | **Credits labelled by year** | A 2020 credit and a 2026 credit look identical | Real buyers care about the year. It changes the token design, so it comes last | Both contracts, indexer, marketplace | L | ERC-1155 design, migration | List and buy credits from two years |
+
+---
+
 ## P0 — Critical Bugs, Data Loss Risks & Security Issues
 
 ### `P0-1`: Rotate Leaked Secrets & Sanitize `start.ps1` + Git Hygiene
@@ -245,3 +278,10 @@
 | **The Graph Subgraph Node** | Hosting custom Graph nodes is heavy; a 150-line Ethers `getLogs` + MongoDB incremental indexer demonstrates deeper systems engineering fundamentals in interviews. |
 | **AI / LLM "Carbon Advisor Chatbot"** | Pure resume buzzword with zero verifiable domain accuracy benefit compared to deterministic calculation and contract auditability. |
 | **TypeScript Full Rewrite Now** | Rewriting 40+ JS/JSX files immediately would stall critical security/bug fixes; consider gradual JSDoc/TS migration only *after* P0–P2 ship. |
+| **Python Model Service** *(Phase 2)* | A second service to deploy and secure for a few multiplications. Export the numbers and calculate in Node.js. |
+| **Automatic Approval or Rejection by the Check** *(Phase 2)* | The check cannot know whether a report is true. A person must decide. |
+| **Deep Learning or Large Language Models for Report Checking** *(Phase 2)* | No labelled data, harder to explain, and no evidence that they are needed. |
+| **Report Hashes On-Chain** *(Phase 2, for now)* | Proves only that a report is unchanged, and nobody needs that proof yet. |
+| **Two Approvals for Large Amounts** *(Phase 2)* | There is usually one admin. Blocking self-approval and requiring reasons solves the present problem. |
+| **Storing Uploaded Evidence Files** *(Phase 2)* | Adds storage cost, malware and privacy risks. A reference and fingerprint are enough. |
+| **Escrow Rewrite of the Marketplace** *(Phase 2)* | Buyers do not lose their payment on dead listings, so hiding them is enough for now. |
