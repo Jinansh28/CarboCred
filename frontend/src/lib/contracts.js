@@ -36,6 +36,7 @@ export const CARBON_MARKETPLACE_ABI = [
     { type: 'function', name: 'listCredits', stateMutability: 'nonpayable', inputs: [{ name: 'amount', type: 'uint256' }, { name: 'pricePerCredit', type: 'uint256' }], outputs: [] },
     { type: 'function', name: 'cancelListing', stateMutability: 'nonpayable', inputs: [{ name: 'listingId', type: 'uint256' }], outputs: [] },
     { type: 'function', name: 'purchaseListing', stateMutability: 'payable', inputs: [{ name: 'listingId', type: 'uint256' }], outputs: [] },
+    { type: 'function', name: 'purchasePartial', stateMutability: 'payable', inputs: [{ name: 'listingId', type: 'uint256' }, { name: 'amount', type: 'uint256' }], outputs: [] },
     { type: 'event', name: 'ListingCreated', inputs: [{ name: 'id', type: 'uint256', indexed: true }, { name: 'seller', type: 'address', indexed: true }, { name: 'amount', type: 'uint256', indexed: false }, { name: 'pricePerCredit', type: 'uint256', indexed: false }] },
     { type: 'event', name: 'ListingCancelled', inputs: [{ name: 'id', type: 'uint256', indexed: true }, { name: 'seller', type: 'address', indexed: true }] },
     { type: 'event', name: 'TradeExecuted', inputs: [{ name: 'id', type: 'uint256', indexed: true }, { name: 'seller', type: 'address', indexed: true }, { name: 'buyer', type: 'address', indexed: true }, { name: 'amount', type: 'uint256', indexed: false }, { name: 'totalPrice', type: 'uint256', indexed: false }] },

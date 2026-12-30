@@ -128,7 +128,27 @@ Open:
 
 ---
 
-## Step 3 — Verification & Automated Test Commands
+## Step 3 — Docker Compose (One-Command Local / Staging Stack)
+
+Boot MongoDB, Hardhat node, automated contract deployment/seeding, Express backend (`/ready` healthchecked), and Nginx-served Vite frontend (`http://localhost:3000`):
+
+```bash
+docker compose up --build
+```
+
+Verify readiness:
+```bash
+curl http://localhost:4000/ready
+```
+
+Tear down with:
+```bash
+docker compose down
+```
+
+---
+
+## Step 4 — Verification & Automated Test Commands
 
 Run the full CI test matrix locally:
 

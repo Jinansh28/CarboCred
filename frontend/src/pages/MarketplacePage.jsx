@@ -157,9 +157,18 @@ function StatChip({ icon, label, value, color }) {
 }
 
 function ListingCard({ listing, address, onBuy, onCancel, isPurchasing, isCancelling, index }) {
-    const totalEth = formatEther(listing.amount * listing.pricePerCredit)
+    const [buyQty, setBuyQty] = useState('')
     const priceEth = formatEther(listing.pricePerCredit)
     const isOwn = address?.toLowerCase() === listing.seller.toLowerCase()
+
+    const trimmedQty = buyQty.trim()
+    const isCustomQty = trimmedQty !== ''
+    const isQtyInteger = /^\d+$/.test(trimmedQty)
+    const parsedQty = isCustomQty && isQtyInteger ? BigInt(trimmedQty) : listing.amount
+    const isQtyValid = !isCustomQty || (isQtyInteger && parsedQty > 0n && parsedQty <= listing.amount)
+    const isPartial = isCustomQty && isQtyValid && parsedQty < listing.amount
+    const effectiveAmount = isQtyValid ? parsedQty : listing.amount
+    const totalEth = formatEther(effectiveAmount * listing.pricePerCredit)
 
     return (
         <motion.div
@@ -199,18 +208,39 @@ function ListingCard({ listing, address, onBuy, onCancel, isPurchasing, isCancel
                 <span style={s.totalRow}>
                     Total: <strong style={{ color: 'var(--obs-text-1)' }}>{totalEth} ETH</strong>
                 </span>
-                <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center', flexWrap: 'wrap' }}>
                     {!isOwn && address && (
-                        <motion.button
-                            style={s.btnBuy}
-                            whileHover={{ scale: 1.04 }}
-                            whileTap={{ scale: 0.96 }}
-                            transition={{ type: 'spring', stiffness: 300, damping: 15 }}
-                            onClick={() => onBuy(listing.id, listing.amount, listing.pricePerCredit)}
-                            disabled={isPurchasing}
-                        >
-                            {isPurchasing ? '⟳ Buying…' : `Buy · ${totalEth} ETH`}
-                        </motion.button>
+                        <>
+                            <input
+                                type="number"
+                                min="1"
+                                max={listing.amount.toString()}
+                                placeholder={listing.amount.toString()}
+                                aria-label={`Buy quantity for listing ${listing.id.toString()}`}
+                                value={buyQty}
+                                onChange={(e) => setBuyQty(e.target.value)}
+                                style={{
+                                    ...s.input,
+                                    width: '72px',
+                                    padding: '0.3rem 0.45rem',
+                                    fontSize: '0.75rem',
+                                }}
+                            />
+                            <motion.button
+                                style={isQtyValid ? s.btnBuy : { ...s.btnBuy, opacity: 0.45, cursor: 'not-allowed' }}
+                                whileHover={isQtyValid ? { scale: 1.04 } : {}}
+                                whileTap={isQtyValid ? { scale: 0.96 } : {}}
+                                transition={{ type: 'spring', stiffness: 300, damping: 15 }}
+                                onClick={() => onBuy(listing.id, effectiveAmount, listing.pricePerCredit, isPartial)}
+                                disabled={isPurchasing || !isQtyValid}
+                            >
+                                {isPurchasing
+                                    ? '⟳ Buying…'
+                                    : isPartial
+                                        ? `Buy ${effectiveAmount.toString()} · ${totalEth} ETH`
+                                        : `Buy · ${totalEth} ETH`}
+                            </motion.button>
+                        </>
                     )}
                     {isOwn && Number(listing.status) === ListingStatus.Open && (
                         <motion.button

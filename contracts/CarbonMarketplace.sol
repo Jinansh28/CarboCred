@@ -192,18 +192,7 @@ contract CarbonMarketplace is ReentrancyGuard {
     }
 
     /**
-     * @notice Purchase an open listing by sending exact ETH.
-     *
-     * Execution flow (CEI):
-     *   1. Validate listing state, exact ETH value, seller identity constraints.
-     *   2. Re-validate seller's LIVE net position accounting for their other locked
-     *      listings. This catches sellers who gained debt AFTER listing.
-     *   3. Release the seller's lock for this listing, mark as Fulfilled.
-     *   4. Forward ETH directly to the seller.
-     *   5. Call CarbonCreditToken.settleTransferWithAutoOffset():
-     *        a. Transfer CREDIT_TOKEN from seller → buyer.
-     *        b. Burn buyer's DEBT_TOKEN up to the amount purchased (auto-offset).
-     *
+     * @notice Purchase the entire remaining amount of an open listing by sending exact ETH.
      * @param listingId The ID of the listing to purchase.
      */
     function purchaseListing(uint256 listingId)
@@ -211,25 +200,41 @@ contract CarbonMarketplace is ReentrancyGuard {
         payable
         nonReentrant
     {
+        _executePurchase(listingId, listings[listingId].amount);
+    }
+
+    /**
+     * @notice Purchase a partial (or full) amount of an open listing by sending exact ETH.
+     *         If the remaining amount drops to 0, the listing transitions to Fulfilled;
+     *         otherwise it remains Open with the reduced amount.
+     * @param listingId The ID of the listing to purchase from.
+     * @param amount    Number of CREDIT_TOKEN units to purchase (1..listing.amount).
+     */
+    function purchasePartial(uint256 listingId, uint256 amount)
+        external
+        payable
+        nonReentrant
+    {
+        _executePurchase(listingId, amount);
+    }
+
+    /**
+     * @dev Shared CEI purchase execution for full and partial fills.
+     */
+    function _executePurchase(uint256 listingId, uint256 amount) internal {
         Listing storage listing = listings[listingId];
 
         require(listing.seller != address(0),          "Marketplace: listing not found");
         require(listing.status == ListingStatus.Open,   "Marketplace: listing not open");
         require(listing.seller != msg.sender,           "Marketplace: seller cannot be buyer");
+        require(amount > 0 && amount <= listing.amount, "Marketplace: invalid purchase amount");
 
-        uint256 totalPrice = listing.amount * listing.pricePerCredit;
+        uint256 totalPrice = amount * listing.pricePerCredit;
         require(msg.value == totalPrice, "Marketplace: incorrect ETH amount");
 
         // ── ② Net position re-check at purchase time ─────────────────────────
-        // The seller's net has the listing amount "in it" (they haven't transferred yet),
-        // so we only deduct other locked credits (lockedCredits - this listing's amount).
-        // This is the seller's ACTUAL available net after we account for THIS listing:
-        //   otherLocked = lockedCredits[seller] - listing.amount
-        //   availableNet = netCredits(seller) - otherLocked
-        //   require availableNet >= listing.amount
-        //
-        // In other words: netCredits(seller) >= lockedCredits[seller]
-        // If ANY debt was gained after listing, this will revert.
+        // Seller's live net position must still cover all locked listings,
+        // catching any debt acquired after listing.
         int256  sellerNet    = creditToken.netCredits(listing.seller);
         uint256 sellerLocked = lockedCredits[listing.seller];
         require(
@@ -240,11 +245,13 @@ contract CarbonMarketplace is ReentrancyGuard {
         // Cache before state mutation
         address seller = listing.seller;
         address buyer  = msg.sender;
-        uint256 amount = listing.amount;
 
-        // ── ① Release seller lock + mark Fulfilled (CEI — state before interactions) ─
+        // ── ① Release seller lock for filled portion + update listing (CEI) ──
         lockedCredits[seller] -= amount;
-        listing.status = ListingStatus.Fulfilled;
+        listing.amount -= amount;
+        if (listing.amount == 0) {
+            listing.status = ListingStatus.Fulfilled;
+        }
 
         // ── ETH transfer to seller ────────────────────────────────────────────
         (bool sent, ) = payable(seller).call{value: totalPrice}("");

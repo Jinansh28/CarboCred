@@ -161,7 +161,7 @@
   - **Acceptance Criteria:** Zero CDN script tags; Vite build emits zero >500 kB chunk warnings; docs match code 100%.
   - **Verification:** `cd frontend && npm run build` inspects chunk sizes; light/dark mode visual check.
 
-- [ ] **M4.4 — Differentiating Upgrades: Partial Listing Fills & Docker Compose (`P3`)**
+- [x] **M4.4 — Differentiating Upgrades: Partial Listing Fills & Docker Compose (`P3`)**
   - **Steps:**
     1. Add `purchasePartial(listingId, amount)` to `CarbonMarketplace.sol` + Hardhat tests (`P3-2`).
     2. Add `backend/Dockerfile`, `frontend/Dockerfile`, and root `docker-compose.yml` for one-command reproducible local/staging deployment (`P3-3`).

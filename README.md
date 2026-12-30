@@ -96,6 +96,12 @@ npm run dev
 
 On Windows, `./start.ps1` starts a local Hardhat node, deploys contracts, syncs `backend/.env` and `frontend/.env`, seeds initial local credits via `scripts/seedLocal.js`, and launches both backend and frontend.
 
+Alternatively, boot the full containerized stack (`mongo`, `hardhat`, `deployer`, `backend`, `frontend`) with Docker Compose:
+
+```bash
+docker compose up --build
+```
+
 ---
 
 ## Tech stack

@@ -1,0 +1,12 @@
+node_modules
+.git
+.env
+.env.*
+backend
+frontend
+artifacts
+cache
+dist
+*.log
+addresses.json
+coverage

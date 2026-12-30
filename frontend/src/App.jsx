@@ -144,9 +144,13 @@ export default function App() {
     }
   }
 
-  async function handleBuy(listingId, amount, pricePerCredit) {
+  async function handleBuy(listingId, amount, pricePerCredit, isPartial = false) {
     try {
-      const txHash = await purchase(listingId, amount * pricePerCredit)
+      const txHash = await purchase(
+        listingId,
+        amount * pricePerCredit,
+        isPartial ? amount : null
+      )
       await Promise.all([refetchListings(), refetchPos()])
       if (txHash) {
         setLastTxHash(txHash)

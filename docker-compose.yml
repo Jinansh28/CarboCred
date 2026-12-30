@@ -1,0 +1,98 @@
+services:
+  mongo:
+    image: mongo:7
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  hardhat:
+    build:
+      context: .
+      dockerfile: Dockerfile.hardhat
+    ports:
+      - "8545:8545"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8545',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',method:'eth_chainId',params:[],id:1})}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  deployer:
+    build:
+      context: .
+      dockerfile: Dockerfile.hardhat
+    depends_on:
+      hardhat:
+        condition: service_healthy
+    environment:
+      HARDHAT_RPC_URL: http://hardhat:8545
+    command:
+      [
+        "sh",
+        "-c",
+        "npx hardhat run scripts/getAddresses.js --network localhost && npx hardhat run scripts/seedLocal.js --network localhost"
+      ]
+    restart: "no"
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "4000:4000"
+    depends_on:
+      mongo:
+        condition: service_healthy
+      hardhat:
+        condition: service_healthy
+      deployer:
+        condition: service_completed_successfully
+    environment:
+      PORT: 4000
+      MONGO_URI: mongodb://mongo:27017/carbocred
+      RPC_URL: ws://hardhat:8545
+      BACKEND_PRIVATE_KEY: ${BACKEND_PRIVATE_KEY:-0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80}
+      CARBON_CREDIT_TOKEN_ADDRESS: ${CARBON_CREDIT_TOKEN_ADDRESS:-0x5FbDB2315678afecb367f032d93F642f64180aa3}
+      MARKETPLACE_ADDRESS: ${MARKETPLACE_ADDRESS:-0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512}
+      JWT_SECRET: ${JWT_SECRET:-carbocred-local-docker-dev-jwt-secret-change-me}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_CARBON_CREDIT_TOKEN_ADDRESS: ${VITE_CARBON_CREDIT_TOKEN_ADDRESS:-0x5FbDB2315678afecb367f032d93F642f64180aa3}
+        VITE_MARKETPLACE_ADDRESS: ${VITE_MARKETPLACE_ADDRESS:-0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512}
+        VITE_BACKEND_URL: ${VITE_BACKEND_URL:-http://localhost:4000}
+        VITE_BACKEND_WS_URL: ${VITE_BACKEND_WS_URL:-ws://localhost:4000}
+        VITE_RPC_URL: ${VITE_RPC_URL:-http://127.0.0.1:8545}
+        VITE_CHAIN_ID: ${VITE_CHAIN_ID:-31337}
+    ports:
+      - "3000:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  mongo_data:

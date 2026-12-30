@@ -289,4 +289,40 @@ describe('MarketplacePage FeedItem, My Requests, and App tx confirmation flow', 
         expect(amountInput).toHaveValue(null)
         expect(priceInput).toHaveValue('')
     })
+
+    it('supports both 1-click full purchase and custom partial-fill quantity in ListingCard', () => {
+        const onBuy = vi.fn()
+        const listing = {
+            id: 7n,
+            seller: SELLER,
+            amount: 100n,
+            pricePerCredit: 10_000_000_000_000_000n, // 0.01 ETH
+            status: 0,
+        }
+
+        render(
+            <MarketplacePage
+                isConnected
+                address={BUYER}
+                credits={0n}
+                debt={0n}
+                netCredits={0n}
+                listings={[listing]}
+                events={[]}
+                onBuy={onBuy}
+                calcInputs={{}}
+                calcResult={{ emissions: 0, reductions: 0, net: 0 }}
+            />
+        )
+
+        // Default 1-click full purchase
+        fireEvent.click(screen.getByRole('button', { name: /Buy · 1 ETH/i }))
+        expect(onBuy).toHaveBeenCalledWith(7n, 100n, 10_000_000_000_000_000n, false)
+
+        // Custom partial fill quantity (25 of 100)
+        const qtyInput = screen.getByLabelText('Buy quantity for listing 7')
+        fireEvent.change(qtyInput, { target: { value: '25' } })
+        fireEvent.click(screen.getByRole('button', { name: /Buy 25 · 0\.25 ETH/i }))
+        expect(onBuy).toHaveBeenCalledWith(7n, 25n, 10_000_000_000_000_000n, true)
+    })
 })

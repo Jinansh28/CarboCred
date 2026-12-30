@@ -63,12 +63,13 @@ export function usePurchaseListing() {
     const { writeContractAsync, data: hash, isPending, error } = useWriteContract()
     const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({ hash })
 
-    async function purchase(listingId, totalWei) {
+    async function purchase(listingId, totalWei, partialAmount = null) {
+        const usePartial = partialAmount != null
         const txHash = await writeContractAsync({
             address: CONTRACT_ADDRESSES.marketplace,
             abi: CARBON_MARKETPLACE_ABI,
-            functionName: 'purchaseListing',
-            args: [listingId],
+            functionName: usePartial ? 'purchasePartial' : 'purchaseListing',
+            args: usePartial ? [listingId, BigInt(partialAmount)] : [listingId],
             value: totalWei,
         })
         if (publicClient && txHash) {

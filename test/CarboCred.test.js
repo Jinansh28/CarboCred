@@ -419,5 +419,94 @@ describe("CarboCred Ecosystem (ERC-1155)", function () {
             expect(result.length).to.equal(3);
             expect(result[1].amount).to.equal(20n);
         });
+
+        // ── purchasePartial ───────────────────────────────────────────────────────
+
+        it("supports partial fill with auto-offset and keeps listing Open with updated lock", async function () {
+            await creditToken.connect(backend).recordDebt(buyer.address, 15n, "boiler");
+            await marketplace.connect(seller).listCredits(CREDIT_AMOUNT, PRICE_PER_CREDIT);
+            // Seller had 200 credits, 100 locked -> availableNetCredits = 100
+            expect(await marketplace.availableNetCredits(seller.address)).to.equal(100n);
+
+            const partialAmount = 40n;
+            const partialTotal = partialAmount * PRICE_PER_CREDIT;
+
+            await expect(
+                marketplace.connect(buyer).purchasePartial(0n, partialAmount, { value: partialTotal })
+            )
+                .to.emit(marketplace, "TradeExecuted")
+                .withArgs(0n, seller.address, buyer.address, partialAmount, partialTotal)
+                .and.to.emit(marketplace, "AutoOffsetApplied")
+                .withArgs(buyer.address, 15n);
+
+            const listing = await marketplace.getListing(0n);
+            expect(listing.amount).to.equal(60n);
+            expect(listing.status).to.equal(0n); // Still Open
+            expect(await marketplace.getLockedCredits(seller.address)).to.equal(60n);
+            // Seller now has 160 credits and 60 locked -> availableNetCredits remains 100
+            expect(await marketplace.availableNetCredits(seller.address)).to.equal(100n);
+            // Buyer: 40 purchased - 15 auto-offset = 25 credits, 0 debt
+            expect(await creditToken.balanceOf(buyer.address, CREDIT_TOKEN)).to.equal(25n);
+            expect(await creditToken.balanceOf(buyer.address, DEBT_TOKEN)).to.equal(0n);
+        });
+
+        it("completes a partially filled listing via a second partial or full purchase", async function () {
+            await marketplace.connect(seller).listCredits(CREDIT_AMOUNT, PRICE_PER_CREDIT);
+
+            await marketplace.connect(buyer).purchasePartial(0n, 40n, { value: 40n * PRICE_PER_CREDIT });
+            await expect(
+                marketplace.connect(buyer).purchaseListing(0n, { value: 60n * PRICE_PER_CREDIT })
+            )
+                .to.emit(marketplace, "TradeExecuted")
+                .withArgs(0n, seller.address, buyer.address, 60n, 60n * PRICE_PER_CREDIT);
+
+            const listing = await marketplace.getListing(0n);
+            expect(listing.amount).to.equal(0n);
+            expect(listing.status).to.equal(1n); // Fulfilled
+            expect(await marketplace.getLockedCredits(seller.address)).to.equal(0n);
+            expect(await creditToken.balanceOf(buyer.address, CREDIT_TOKEN)).to.equal(100n);
+        });
+
+        it("cancelling a partially filled listing releases only the remaining locked amount", async function () {
+            await marketplace.connect(seller).listCredits(CREDIT_AMOUNT, PRICE_PER_CREDIT);
+            await marketplace.connect(buyer).purchasePartial(0n, 40n, { value: 40n * PRICE_PER_CREDIT });
+
+            expect(await marketplace.getLockedCredits(seller.address)).to.equal(60n);
+
+            await expect(marketplace.connect(seller).cancelListing(0n))
+                .to.emit(marketplace, "ListingCancelled")
+                .withArgs(0n, seller.address);
+
+            const listing = await marketplace.getListing(0n);
+            expect(listing.status).to.equal(2n); // Cancelled
+            expect(await marketplace.getLockedCredits(seller.address)).to.equal(0n);
+            // Seller has 160 credits left and 0 locked -> 160 available
+            expect(await marketplace.availableNetCredits(seller.address)).to.equal(160n);
+        });
+
+        it("reverts purchasePartial on zero amount, exceeding amount, wrong ETH, self-buy, or post-listing debt gain", async function () {
+            await marketplace.connect(seller).listCredits(CREDIT_AMOUNT, PRICE_PER_CREDIT);
+
+            await expect(
+                marketplace.connect(buyer).purchasePartial(0n, 0n, { value: 0n })
+            ).to.be.revertedWith("Marketplace: invalid purchase amount");
+
+            await expect(
+                marketplace.connect(buyer).purchasePartial(0n, 101n, { value: 101n * PRICE_PER_CREDIT })
+            ).to.be.revertedWith("Marketplace: invalid purchase amount");
+
+            await expect(
+                marketplace.connect(buyer).purchasePartial(0n, 25n, { value: 20n * PRICE_PER_CREDIT })
+            ).to.be.revertedWith("Marketplace: incorrect ETH amount");
+
+            await expect(
+                marketplace.connect(seller).purchasePartial(0n, 25n, { value: 25n * PRICE_PER_CREDIT })
+            ).to.be.revertedWith("Marketplace: seller cannot be buyer");
+
+            await creditToken.connect(backend).recordDebt(seller.address, 150n, "post-listing debt");
+            await expect(
+                marketplace.connect(buyer).purchasePartial(0n, 25n, { value: 25n * PRICE_PER_CREDIT })
+            ).to.be.revertedWith("Marketplace: seller net position degraded since listing (debt gained)");
+        });
     });
 });
