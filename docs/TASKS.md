@@ -190,6 +190,7 @@ Added 2026-12-30 from [AUDIT_REPORT_2.md](./AUDIT_REPORT_2.md) and [ML_CHECK_DES
   - **Done when:** the old password no longer works and no branch contains a real secret
   - **Test:** CI secret scan passes on every branch tip
   - **Effort:** S. **Depends on:** nothing. **Who:** do steps 1 to 4 yourself; AI can help with step 5
+  - **Progress:** step 5 is done (`scripts/checkSecrets.js`, run by CI). Steps 1 to 4 are open. `node scripts/checkSecrets.js origin/KK origin/hassan` still reports secrets.
 
 - [ ] **M5.2 ⭐ Reject oversized listing amounts** *(A2-03)*
   - **Steps:** 1. Add failing tests for 2^255, 2^255+1000 and 2^256−1 at 1 wei. 2. Require the amount to be no more than the seller's credit balance before any cast. 3. Review every other `int256(...)` cast. 4. Redeploy locally.
@@ -212,7 +213,7 @@ Added 2026-12-30 from [AUDIT_REPORT_2.md](./AUDIT_REPORT_2.md) and [ML_CHECK_DES
   - **Test:** simulate a stop after each step; count mints on a local chain
   - **Effort:** M. **Depends on:** M5.3. **Who:** Write myself
 
-- [ ] **M5.5 ⭐ Survive bad WebSocket messages** *(A2-04)*
+- [x] **M5.5 ⭐ Survive bad WebSocket messages** *(A2-04)*
   - **Steps:** 1. Add the crash test. 2. Handle `error` on every connection. 3. Set `maxPayload` and a connection limit.
   - **Files:** `backend/index.js`, `backend/test/`
   - **Done when:** the server still answers after a malformed frame
@@ -239,8 +240,9 @@ Added 2026-12-30 from [AUDIT_REPORT_2.md](./AUDIT_REPORT_2.md) and [ML_CHECK_DES
   - **Done when:** CI is green
   - **Test:** all test suites and three audits pass
   - **Effort:** S. **Depends on:** nothing. **Who:** AI can help
+  - **Progress:** the changes are made, and all suites and audits pass locally. Tick this once CI is green on GitHub.
 
-- [ ] **M5.9 Handle outages and unsafe defaults** *(A2-20, A2-25)*
+- [x] **M5.9 Handle outages and unsafe defaults** *(A2-20, A2-25)*
   - **Steps:** 1. Return 401 only for bad tokens. 2. Keep the browser token unless the answer is 401. 3. Bind Docker ports to `127.0.0.1`. 4. Reject placeholder secrets. 5. Configure `trust proxy`.
   - **Files:** `requireAuth.js`, `AuthContext.jsx`, `docker-compose.yml`, `backend/src/config/env.js`, `backend/index.js`
   - **Done when:** a database outage does not log users out and placeholder secrets stop startup

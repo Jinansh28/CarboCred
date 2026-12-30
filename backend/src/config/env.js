@@ -10,6 +10,9 @@ import { ethers } from 'ethers';
 
 const DEFAULT_CORS_ORIGIN = 'http://localhost:3000';
 
+// Example values from this public repository. Anyone could sign an admin token with them.
+const PLACEHOLDER_SECRET = /replace[_-]?with|change[_-]?me/i;
+
 const optionalNonEmptyString = (schema) =>
     z.preprocess((val) => (typeof val === 'string' && !val.trim() ? undefined : val), schema);
 
@@ -48,7 +51,16 @@ export const envSchema = z.object({
             .refine((val) => ethers.isAddress(val), 'MARKETPLACE_ADDRESS must be a valid Ethereum address')
             .optional()
     ),
-    JWT_SECRET: z.string().trim().min(16, 'JWT_SECRET must be at least 16 characters'),
+    JWT_SECRET: z
+        .string()
+        .trim()
+        .min(16, 'JWT_SECRET must be at least 16 characters')
+        .refine(
+            (val) => !PLACEHOLDER_SECRET.test(val),
+            'JWT_SECRET is still the example value; generate a random one'
+        ),
+    // How many reverse proxies sit in front of the server. 0 means clients connect directly.
+    TRUST_PROXY: optionalNonEmptyString(z.coerce.number().int().min(0).max(5).default(0)),
     CORS_ORIGIN: optionalNonEmptyString(z.string().trim().default(DEFAULT_CORS_ORIGIN)),
 });
 

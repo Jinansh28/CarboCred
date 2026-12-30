@@ -127,10 +127,25 @@ app.use(cors(createCorsOptions()));
 app.use(express.json({ limit: "100kb" }));
 
 // ── WebSocket server ──────────────────────────────────────────────────────
-export const wss = new WebSocketServer({ server });
+// Clients only listen, so anything they send can be tiny.
+export const WS_MAX_PAYLOAD_BYTES = 1024;
+const WS_MAX_CLIENTS = 500;
+
+export const wss = new WebSocketServer({ server, maxPayload: WS_MAX_PAYLOAD_BYTES });
 const clients = new Set();
 
-wss.on("connection", (ws) => {
+export function handleWsConnection(ws, { maxClients = WS_MAX_CLIENTS } = {}) {
+    // Without this listener, one malformed frame is an uncaught error that stops the process.
+    // The ws library closes the bad connection itself, which then triggers "close" below.
+    ws.on("error", (err) => {
+        logger.warn({ code: err.code, message: err.message }, "[WS] Client error");
+    });
+
+    if (clients.size >= maxClients) {
+        ws.close(1013, "Server is at capacity");
+        return;
+    }
+
     clients.add(ws);
     logger.info({ clients: clients.size }, "[WS] Client connected");
 
@@ -140,7 +155,9 @@ wss.on("connection", (ws) => {
         clients.delete(ws);
         logger.info({ clients: clients.size }, "[WS] Client disconnected");
     });
-});
+}
+
+wss.on("connection", (ws) => handleWsConnection(ws));
 
 /**
  * Broadcast a parsed blockchain event to all connected WebSocket clients.
@@ -316,6 +333,8 @@ export async function boot({
     }
 
     try {
+        // Rate limits are counted per IP, so Express must know how many proxies to look behind.
+        app.set("trust proxy", env.TRUST_PROXY);
         await connectDbFn(env.MONGO_URI);
         return startServerFn(env.PORT);
     } catch (err) {

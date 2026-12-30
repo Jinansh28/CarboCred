@@ -61,7 +61,10 @@ PORT=4000
 CORS_ORIGIN=http://localhost:3000
 MONGO_URI=mongodb://127.0.0.1:27017/carbocred
 JWT_SECRET=<long-random-secret>
+TRUST_PROXY=0
 ```
+
+The backend refuses to start with the example `JWT_SECRET`. Set `TRUST_PROXY` to the number of reverse proxies in front of the server, usually `1` on a hosting platform. Leave it at `0` when clients connect directly, otherwise they could fake their IP address and avoid the rate limit.
 
 Generate a strong `JWT_SECRET` with:
 ```bash
@@ -130,9 +133,10 @@ Open:
 
 ## Step 3 — Docker Compose (One-Command Local / Staging Stack)
 
-Boot MongoDB, Hardhat node, automated contract deployment/seeding, Express backend (`/ready` healthchecked), and Nginx-served Vite frontend (`http://localhost:3000`):
+Boot MongoDB, Hardhat node, automated contract deployment/seeding, Express backend (`/ready` healthchecked), and Nginx-served Vite frontend (`http://localhost:3000`). All ports are open to this computer only. First generate a secret and paste the printed line into a `.env` file next to `docker-compose.yml`:
 
 ```bash
+node -e "console.log('JWT_SECRET=' + require('crypto').randomBytes(48).toString('hex'))"
 docker compose up --build
 ```
 

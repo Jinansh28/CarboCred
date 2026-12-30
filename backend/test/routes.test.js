@@ -1,9 +1,17 @@
 import { describe, it, before, after, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import jwt from "jsonwebtoken";
 import { ethers } from "ethers";
 import { WebSocket } from "ws";
-import { app, server, wss, broadcast } from "../index.js";
+import {
+    app,
+    server,
+    wss,
+    broadcast,
+    handleWsConnection,
+    WS_MAX_PAYLOAD_BYTES,
+} from "../index.js";
 import User from "../src/models/User.js";
 import CreditRequest from "../src/models/CreditRequest.js";
 import EntityProfile from "../src/models/EntityProfile.js";
@@ -148,6 +156,49 @@ describe("Core Express endpoints and WebSocket", () => {
         assert.equal(messages[0].type, "connected");
         assert.deepEqual(messages[1], { type: "CreditsAwarded", amount: "42" });
         ws.close();
+    });
+
+    it("keeps serving after a malformed WebSocket frame", async () => {
+        const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+        ws.on("error", () => {});
+        await new Promise((resolve) => ws.once("open", resolve));
+
+        const closed = new Promise((resolve) => ws.once("close", resolve));
+        // 0xf1: FIN + reserved bits set without a negotiated extension, which is illegal.
+        ws._socket.write(Buffer.from([0xf1, 0x80, 0, 0, 0, 0]));
+        await closed;
+
+        const res = await fetch(`${baseUrl}/health`);
+        assert.equal(res.status, 200);
+    });
+
+    it("drops a client that sends more than the payload limit and keeps serving", async () => {
+        const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+        ws.on("error", () => {});
+        await new Promise((resolve) => ws.once("open", resolve));
+
+        const closeCode = new Promise((resolve) => ws.once("close", resolve));
+        ws.send("x".repeat(WS_MAX_PAYLOAD_BYTES + 1));
+        assert.equal(await closeCode, 1009);
+
+        const res = await fetch(`${baseUrl}/health`);
+        assert.equal(res.status, 200);
+    });
+
+    it("refuses new WebSocket clients once the connection limit is reached", () => {
+        const fakeWs = Object.assign(new EventEmitter(), {
+            sent: [],
+            closeArgs: null,
+            send(msg) { this.sent.push(msg); },
+            close(...args) { this.closeArgs = args; },
+        });
+
+        handleWsConnection(fakeWs, { maxClients: 0 });
+
+        assert.equal(fakeWs.closeArgs[0], 1013);
+        assert.deepEqual(fakeWs.sent, []);
+        // A refused client can still send a bad frame before it closes.
+        assert.ok(fakeWs.listenerCount("error") > 0);
     });
 });
 

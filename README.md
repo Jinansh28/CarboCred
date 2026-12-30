@@ -96,9 +96,10 @@ npm run dev
 
 On Windows, `./start.ps1` starts a local Hardhat node, deploys contracts, syncs `backend/.env` and `frontend/.env`, seeds initial local credits via `scripts/seedLocal.js`, and launches both backend and frontend.
 
-Alternatively, boot the full containerized stack (`mongo`, `hardhat`, `deployer`, `backend`, `frontend`) with Docker Compose:
+Alternatively, boot the full containerized stack (`mongo`, `hardhat`, `deployer`, `backend`, `frontend`) with Docker Compose. It needs a `JWT_SECRET` in a `.env` file in this folder, so generate one first and paste the printed line there:
 
 ```bash
+node -e "console.log('JWT_SECRET=' + require('crypto').randomBytes(48).toString('hex'))"
 docker compose up --build
 ```
 

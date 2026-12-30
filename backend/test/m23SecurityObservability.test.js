@@ -93,6 +93,10 @@ describe("M2.3 Security, Env Validation, Rate Limiting & Observability", () => {
             { field: "CARBON_CREDIT_TOKEN_ADDRESS", override: { CARBON_CREDIT_TOKEN_ADDRESS: "0xdead" } },
             { field: "MARKETPLACE_ADDRESS", override: { MARKETPLACE_ADDRESS: "bad-address" } },
             { field: "JWT_SECRET", override: { JWT_SECRET: "short" } },
+            { field: "JWT_SECRET", override: { JWT_SECRET: "REPLACE_WITH_A_LONG_RANDOM_SECRET" } },
+            { field: "JWT_SECRET", override: { JWT_SECRET: "carbocred-local-docker-dev-jwt-secret-change-me" } },
+            { field: "TRUST_PROXY", override: { TRUST_PROXY: "true" } },
+            { field: "TRUST_PROXY", override: { TRUST_PROXY: "-1" } },
         ];
 
         for (const { field, override } of badCases) {
@@ -160,6 +164,39 @@ describe("M2.3 Security, Env Validation, Rate Limiting & Observability", () => {
         assert.equal(okRes, fakeServer);
         assert.deepEqual(exitCodes, []);
         assert.deepEqual(callOrder, ["connect-ok", "listen-ok"]);
+    });
+
+    it("boot() trusts no proxy by default and the configured number of hops when set", async () => {
+        const start = (extra) => boot({
+            rawEnv: { ...VALID_ENV, ...extra },
+            connectDbFn: async () => {},
+            startServerFn: () => ({}),
+            exitFn: () => assert.fail("boot should not exit"),
+        });
+        const clientIp = async () => {
+            const probe = express();
+            probe.set("trust proxy", app.get("trust proxy"));
+            probe.get("/ip", (req, res) => res.json({ ip: req.ip }));
+            const srv = await startTempServer(probe);
+            try {
+                const res = await fetch(`${srv.baseUrl}/ip`, {
+                    headers: { "X-Forwarded-For": "203.0.113.7" },
+                });
+                return (await res.json()).ip;
+            } finally {
+                await srv.close();
+            }
+        };
+
+        try {
+            await start({});
+            assert.notEqual(await clientIp(), "203.0.113.7", "a client must not choose its own IP");
+
+            await start({ TRUST_PROXY: "1" });
+            assert.equal(await clientIp(), "203.0.113.7");
+        } finally {
+            app.set("trust proxy", false);
+        }
     });
 
     it("spawning node index.js with invalid env exits non-zero cleanly", async () => {

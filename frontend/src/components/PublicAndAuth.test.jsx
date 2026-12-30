@@ -79,6 +79,38 @@ describe('GlobalStats, FirmTable, and AuthContext', () => {
         expect(screen.getByText('1 firm')).toBeInTheDocument()
     })
 
+    it.each([
+        ['is kept after a server error', 503, 'saved-token'],
+        ['is kept after rate limiting', 429, 'saved-token'],
+        ['is removed when the server rejects it', 401, null],
+    ])('the saved token %s', async (_name, status, expected) => {
+        localStorage.setItem('carbocred_token', 'saved-token')
+        vi.stubGlobal('fetch', vi.fn(async () => ({
+            ok: false,
+            status,
+            json: async () => ({ success: false, error: 'nope' }),
+        })))
+
+        const wrapper = ({ children }) => <AuthProvider>{children}</AuthProvider>
+        const { result } = renderHook(() => useAuth(), { wrapper })
+
+        await waitFor(() => expect(result.current.loading).toBe(false))
+        expect(localStorage.getItem('carbocred_token')).toBe(expected)
+        expect(result.current.token).toBe(expected)
+        expect(result.current.user).toBeNull()
+    })
+
+    it('keeps the saved token when the server cannot be reached', async () => {
+        localStorage.setItem('carbocred_token', 'saved-token')
+        vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+
+        const wrapper = ({ children }) => <AuthProvider>{children}</AuthProvider>
+        const { result } = renderHook(() => useAuth(), { wrapper })
+
+        await waitFor(() => expect(result.current.loading).toBe(false))
+        expect(localStorage.getItem('carbocred_token')).toBe('saved-token')
+    })
+
     it('handles AuthContext login, signup, token hydration, and logout cleanly', async () => {
         const fetchMock = vi.fn(async (url) => {
             if (url.endsWith('/auth/login')) {

@@ -31,7 +31,10 @@ export function AuthProvider({ children }) {
             .then(json => {
                 setUser(json.user)
             })
-            .catch(() => _clear())
+            .catch(err => {
+                // Only a 401 means the token is bad. After an outage or rate limit, a refresh logs back in.
+                if (err.status === 401) _clear()
+            })
             .finally(() => setLoading(false))
     }, [_clear])
 

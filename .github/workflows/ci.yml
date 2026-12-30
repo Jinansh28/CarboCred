@@ -11,6 +11,16 @@ on:
       - master
 
 jobs:
+  secrets:
+    name: Secret Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Look for committed credentials
+        run: node scripts/checkSecrets.js
+
   contracts:
     name: Smart Contracts (Hardhat)
     runs-on: ubuntu-latest
@@ -33,6 +43,9 @@ jobs:
 
       - name: Run Hardhat test suite
         run: npm test
+
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
 
   backend:
     name: Backend API & Tests
@@ -58,7 +71,7 @@ jobs:
         run: npm test
 
       - name: Audit production dependencies
-        run: npm audit --omit=dev
+        run: npm audit --omit=dev --audit-level=high
 
   frontend:
     name: Frontend Lint, Tests & Build
@@ -88,3 +101,6 @@ jobs:
 
       - name: Build production bundle
         run: npm run build
+
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high

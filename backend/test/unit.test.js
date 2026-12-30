@@ -105,6 +105,23 @@ describe("requireAuth middleware", () => {
         assert.equal(nextCalled, false);
     });
 
+    it("passes a database failure to the error handler instead of answering 401", async () => {
+        const dbError = new Error("connection timed out");
+        mock.method(User, "findById", async () => { throw dbError; });
+        const token = jwt.sign({ id: "user-123" }, process.env.JWT_SECRET);
+        const res = createMockRes();
+        let nextArg = "not called";
+
+        await requireAuth(
+            { headers: { authorization: `Bearer ${token}` } },
+            res,
+            (err) => { nextArg = err; }
+        );
+
+        assert.equal(nextArg, dbError);
+        assert.notEqual(res.statusCode, 401);
+    });
+
     it("attaches req.user and calls next() for a valid token and existing user", async () => {
         const fakeUser = { _id: "user-123", email: "a@b.com", role: "USER" };
         mock.method(User, "findById", async (id) => (id === "user-123" ? fakeUser : null));

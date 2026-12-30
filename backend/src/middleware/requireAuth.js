@@ -13,14 +13,23 @@ export default async function requireAuth(req, res, next) {
     }
 
     const token = header.slice(7);
+    let payload;
     try {
-        const payload = jwt.verify(token, process.env.JWT_SECRET);
-        // Fetch fresh user (so revoked accounts are rejected)
-        const user = await User.findById(payload.id);
-        if (!user) return res.status(401).json({ success: false, error: 'User not found.' });
-        req.user = user;
-        next();
+        payload = jwt.verify(token, process.env.JWT_SECRET);
     } catch {
-        res.status(401).json({ success: false, error: 'Invalid or expired token.' });
+        return res.status(401).json({ success: false, error: 'Invalid or expired token.' });
     }
+
+    let user;
+    try {
+        // Fetch fresh user (so revoked accounts are rejected)
+        user = await User.findById(payload.id);
+    } catch (err) {
+        // The token may be fine. A 401 here would log users out during a database outage.
+        return next(err);
+    }
+
+    if (!user) return res.status(401).json({ success: false, error: 'User not found.' });
+    req.user = user;
+    next();
 };
