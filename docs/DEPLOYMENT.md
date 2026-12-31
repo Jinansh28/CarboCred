@@ -169,12 +169,12 @@ cd frontend && npm run lint && npm test && npm run build
 
 ---
 
-## Step 4 — Sepolia Testnet Deployment
+## Step 5 — Sepolia Testnet Deployment
 
-### 4a. Get test ETH
+### 5a. Get test ETH
 Use a Sepolia faucet (e.g. [https://sepoliafaucet.com](https://sepoliafaucet.com)).
 
-### 4b. Configure root `.env`
+### 5b. Configure root `.env`
 
 ```bash
 cp .env.example .env
@@ -186,21 +186,21 @@ SEPOLIA_RPC_URL=https://eth-sepolia.g.alchemy.com/v2/<YOUR_ALCHEMY_KEY>
 ETHERSCAN_API_KEY=<YOUR_ETHERSCAN_KEY>
 ```
 
-### 4c. Deploy to Sepolia
+### 5c. Deploy to Sepolia
 
 ```bash
 npx hardhat run scripts/deploy.js --network sepolia
 ```
 
-### 4d. Verify contracts on Etherscan (optional)
+### 5d. Verify contracts on Etherscan (optional)
 
 ```bash
 npx hardhat verify --network sepolia <CARBON_CREDIT_TOKEN_ADDRESS> <admin_address> "https://carbocred.io/meta/{id}.json"
 npx hardhat verify --network sepolia <MARKETPLACE_ADDRESS> <CARBON_CREDIT_TOKEN_ADDRESS>
 ```
 
-### 4e. Update environment files
-Update `RPC_URL`, `CARBON_CREDIT_TOKEN_ADDRESS`, and `MARKETPLACE_ADDRESS` in `backend/.env`, and update `VITE_CARBON_CREDIT_TOKEN_ADDRESS`, `VITE_MARKETPLACE_ADDRESS`, `VITE_RPC_URL`, and `VITE_CHAIN_ID=11155111` in `frontend/.env`.
+### 5e. Update environment files
+Update `RPC_URL`, `CARBON_CREDIT_TOKEN_ADDRESS`, `MARKETPLACE_ADDRESS` and `START_BLOCK` in `backend/.env` (the deploy script prints the last three), and update `VITE_CARBON_CREDIT_TOKEN_ADDRESS`, `VITE_MARKETPLACE_ADDRESS`, `VITE_RPC_URL`, and `VITE_CHAIN_ID=11155111` in `frontend/.env`.
 
 ---
 

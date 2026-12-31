@@ -156,7 +156,7 @@ function StatChip({ icon, label, value, color }) {
     )
 }
 
-function ListingCard({ listing, address, onBuy, onCancel, isPurchasing, isCancelling, index }) {
+function ListingCard({ listing, address, onBuy, onCancel, isPurchasing, isCancelling, isWrongChain, index }) {
     const [buyQty, setBuyQty] = useState('')
     const priceEth = formatEther(listing.pricePerCredit)
     const isOwn = address?.toLowerCase() === listing.seller.toLowerCase()
@@ -200,6 +200,12 @@ function ListingCard({ listing, address, onBuy, onCancel, isPurchasing, isCancel
                 </div>
             </div>
 
+            {listing.isCovered === false && (
+                <p style={{ ...s.muted, fontSize: '0.75rem', padding: '0 1rem 0.5rem' }}>
+                    Hidden from buyers: you no longer have enough net credits for it.
+                </p>
+            )}
+
             {/* Divider */}
             <div style={s.divider} />
 
@@ -232,7 +238,7 @@ function ListingCard({ listing, address, onBuy, onCancel, isPurchasing, isCancel
                                 whileTap={isQtyValid ? { scale: 0.96 } : {}}
                                 transition={{ type: 'spring', stiffness: 300, damping: 15 }}
                                 onClick={() => onBuy(listing.id, effectiveAmount, listing.pricePerCredit, isPartial)}
-                                disabled={isPurchasing || !isQtyValid}
+                                disabled={isPurchasing || isWrongChain || !isQtyValid}
                             >
                                 {isPurchasing
                                     ? '⟳ Buying…'
@@ -249,7 +255,7 @@ function ListingCard({ listing, address, onBuy, onCancel, isPurchasing, isCancel
                             whileTap={{ scale: 0.96 }}
                             transition={{ type: 'spring', stiffness: 300, damping: 15 }}
                             onClick={() => onCancel(listing.id)}
-                            disabled={isCancelling}
+                            disabled={isCancelling || isWrongChain}
                         >
                             {isCancelling ? '⟳…' : 'Cancel'}
                         </motion.button>
@@ -293,16 +299,15 @@ export default function MarketplacePage({
     // listings
     listings, listLoading, refetchListings,
     // actions
-    onBuy, isPurchasing, purchaseError,
-    onCancel, isCancelling,
+    onBuy, isPurchasing, marketError,
+    onCancel, isCancelling, isWrongChain = false, chainName = 'the right network',
     // list form
     listAmount, setListAmount, listPriceEth, setListPriceEth,
-    onList, isListing, listError, localListError,
-    // calculator
-    calcInputs, setCalc, calcResult,
-    onAwardSubmit, isSubmitting, awardError, awardResult,
+    onList, isListing, localListError,
+    // report form
+    reportPanel,
     // requests
-    myRequests = [], myRequestsLoading = false, myRequestsError = null, onRefreshRequests,
+    myRequests = [], myRequestsLoading = false, myRequestsError = null, onRefreshRequests, token,
     // feed
     events, wsConnected,
     // wallet
@@ -310,6 +315,7 @@ export default function MarketplacePage({
 }) {
     const [activePanel, setActivePanel] = useState('calculator') // 'calculator' | 'list'
     const effectiveAvailable = availableNetCredits ?? netCredits ?? 0n
+    const canList = effectiveAvailable > 0n && !isWrongChain
 
     return (
         <motion.div style={s.page} {...fadeUp}>
@@ -319,7 +325,7 @@ export default function MarketplacePage({
                 <div>
                     <h1 style={s.heroTitle}>Carbon Credit Marketplace</h1>
                     <p style={s.heroSub}>
-                        Buy, sell, and retire verified carbon credits — all on-chain, all trustless.
+                        Report emissions and reductions, then trade the credits. An admin reviews each report; balances and trades are on the blockchain.
                     </p>
                 </div>
                 {isConnected && !posLoading && (
@@ -338,7 +344,7 @@ export default function MarketplacePage({
             </motion.div>
 
             {/* ── Main Grid ───────────────────────────────────────────────── */}
-            <div style={s.mainGrid}>
+            <div className="market-grid">
 
                 {/* ── Left Column: Actions ─────────────────────────────────── */}
                 <div style={s.leftCol}>
@@ -346,7 +352,7 @@ export default function MarketplacePage({
                     {/* Panel switcher */}
                     <div style={s.panelTabs}>
                         {[
-                            { id: 'calculator', label: '🌱 Calculate & Earn', disabled: !isConnected },
+                            { id: 'calculator', label: '🌱 Report activity', disabled: !isConnected },
                             { id: 'list', label: '📤 List Credits', disabled: !isConnected },
                         ].map(tab => (
                             <motion.button
@@ -389,89 +395,8 @@ export default function MarketplacePage({
                     <AnimatePresence mode="wait">
                         {activePanel === 'calculator' ? (
                             <motion.div key="calc" style={s.panelCard} {...fadeUp}>
-                                <h2 style={s.cardTitle}>🌱 Calculate &amp; Earn Credits</h2>
-                                {!isConnected ? (
-                                    <p style={s.muted}>Connect your wallet to submit activity</p>
-                                ) : (
-                                    <form onSubmit={onAwardSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                                        <p style={s.groupLabel}>📤 Emissions (carbon footprint)</p>
-                                        <div style={s.calcGrid}>
-                                            {[
-                                                { field: 'energyKwh', label: 'Energy consumed (kWh)', placeholder: 'e.g. 250' },
-                                                { field: 'carbonEmittedKg', label: 'Direct CO₂ emitted (kg)', placeholder: 'e.g. 80' },
-                                                { field: 'vehicleKm', label: 'Vehicle distance (km)', placeholder: 'e.g. 400' },
-                                            ].map(({ field, label, placeholder }) => (
-                                                <div key={field} style={s.formField}>
-                                                    <label style={s.label}>{label}</label>
-                                                    <input style={s.input} type="number" min="0" step="any" placeholder={placeholder}
-                                                        value={calcInputs[field]} onChange={e => setCalc(field, e.target.value)} />
-                                                </div>
-                                            ))}
-                                        </div>
-
-                                        <p style={s.groupLabel}>📥 Reductions (offsets)</p>
-                                        <div style={s.calcGrid}>
-                                            {[
-                                                { field: 'recycleKg', label: 'Waste recycled (kg)', placeholder: 'e.g. 30' },
-                                                { field: 'treesPlanted', label: 'Trees planted', placeholder: 'e.g. 5' },
-                                                { field: 'cleanEnergyKwh', label: 'Clean energy gen. (kWh)', placeholder: 'e.g. 150' },
-                                            ].map(({ field, label, placeholder }) => (
-                                                <div key={field} style={s.formField}>
-                                                    <label style={s.label}>{label}</label>
-                                                    <input style={s.input} type="number" min="0" step="any" placeholder={placeholder}
-                                                        value={calcInputs[field]} onChange={e => setCalc(field, e.target.value)} />
-                                                </div>
-                                            ))}
-                                        </div>
-
-                                        {/* Live result */}
-                                        <motion.div style={s.resultBox} layout>
-                                            <div style={s.resultRow}>
-                                                <span style={s.muted}>📤 Emissions score</span>
-                                                <span style={{ color: 'var(--obs-red)', fontWeight: 700, fontFamily: 'monospace' }}>−{calcResult.emissions.toFixed(2)}</span>
-                                            </div>
-                                            <div style={s.resultRow}>
-                                                <span style={s.muted}>📥 Reduction score</span>
-                                                <span style={{ color: 'var(--obs-green)', fontWeight: 700, fontFamily: 'monospace' }}>+{calcResult.reductions.toFixed(2)}</span>
-                                            </div>
-                                            <div style={{ ...s.resultRow, borderTop: '1px solid var(--obs-border)', paddingTop: '0.6rem', marginTop: '0.2rem' }}>
-                                                <span style={{ fontWeight: 700, color: 'var(--obs-text-1)' }}>Net impact</span>
-                                                <span style={{ color: calcResult.net >= 0 ? 'var(--obs-green)' : 'var(--obs-red)', fontWeight: 800, fontFamily: 'monospace', fontSize: '1.1rem' }}>
-                                                    {calcResult.net >= 0 ? '+' : ''}{Math.floor(calcResult.net)} pts
-                                                </span>
-                                            </div>
-                                            {(Math.floor(calcResult.reductions) > 0 || Math.floor(calcResult.emissions) > 0) && (
-                                                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.5rem' }}>
-                                                    {Math.floor(calcResult.reductions) > 0 && <span style={s.mintChip}>✦ Mint {Math.floor(calcResult.reductions)} credit tokens</span>}
-                                                    {Math.floor(calcResult.emissions) > 0 && <span style={s.debtChip}>✦ Record {Math.floor(calcResult.emissions)} debt tokens</span>}
-                                                </div>
-                                            )}
-                                        </motion.div>
-
-                                        {awardError && <p style={s.errorText}>{awardError}</p>}
-                                        {awardResult && (
-                                            <motion.div style={s.successBox} initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }}>
-                                                <span>🏛 Request Submitted — Pending Government Audit</span>
-                                                <span style={{ fontSize: '0.75rem', color: 'var(--obs-text-3)', marginTop: '0.2rem', display: 'block' }}>
-                                                    {awardResult.requestIds?.length === 2
-                                                        ? 'Credit & Debt requests queued for admin review.'
-                                                        : 'Your request has been queued for admin review.'}
-                                                </span>
-                                            </motion.div>
-                                        )}
-
-                                        <motion.button
-                                            type="submit"
-                                            style={calcResult.emissions === 0 && calcResult.reductions === 0 ? s.btnPrimaryDisabled : s.btnPrimary}
-                                            whileHover={{ scale: 1.02 }}
-                                            whileTap={{ scale: 0.97 }}
-                                            transition={{ type: 'spring', stiffness: 300, damping: 15 }}
-                                            disabled={isSubmitting || (calcResult.emissions === 0 && calcResult.reductions === 0)}
-                                        >
-                                            {isSubmitting ? '⟳ Submitting…' : 'Submit Activity'}
-                                        </motion.button>
-                                    </form>
-                                )}
+                                <h2 style={s.cardTitle}>🌱 Report activity</h2>
+                                {isConnected ? reportPanel : <p style={s.muted}>Connect your wallet to report activity</p>}
                             </motion.div>
                         ) : (
                             <motion.div key="list" style={s.panelCard} {...fadeUp}>
@@ -484,22 +409,21 @@ export default function MarketplacePage({
                                             Available to list: <strong style={{ color: 'var(--obs-text-1)', fontFamily: 'monospace' }}>{effectiveAvailable.toString()} credits</strong>
                                         </p>
                                         <div style={s.formField}>
-                                            <label style={s.label}>Amount (credits)</label>
-                                            <input style={s.input} type="number" min="1" required
+                                            <label style={s.label} htmlFor="list-amount">Amount (credits)</label>
+                                            <input id="list-amount" style={s.input} type="number" min="1" required
                                                 value={listAmount} onChange={e => setListAmount(e.target.value)} placeholder="e.g. 100" />
                                         </div>
                                         <div style={s.formField}>
-                                            <label style={s.label}>Price per credit (ETH)</label>
-                                            <input style={s.input} type="text" required
+                                            <label style={s.label} htmlFor="list-price">Price per credit (ETH)</label>
+                                            <input id="list-price" style={s.input} type="text" required
                                                 value={listPriceEth} onChange={e => setListPriceEth(e.target.value)} placeholder="e.g. 0.01" />
                                         </div>
                                         {localListError && <p style={s.errorText}>{localListError}</p>}
-                                        {listError && <p style={s.errorText}>{listError.message?.slice(0, 120)}</p>}
-                                        <motion.button type="submit" style={effectiveAvailable <= 0n ? s.btnPrimaryDisabled : s.btnPrimary}
-                                            whileHover={effectiveAvailable > 0n ? { scale: 1.02 } : {}}
-                                            whileTap={effectiveAvailable > 0n ? { scale: 0.97 } : {}}
+                                        <motion.button type="submit" style={canList ? s.btnPrimary : s.btnPrimaryDisabled}
+                                            whileHover={canList ? { scale: 1.02 } : {}}
+                                            whileTap={canList ? { scale: 0.97 } : {}}
                                             transition={{ type: 'spring', stiffness: 300, damping: 15 }}
-                                            disabled={isListing || effectiveAvailable <= 0n}
+                                            disabled={isListing || !canList}
                                         >
                                             {isListing ? '⟳ Confirming tx…' : effectiveAvailable <= 0n ? 'No Available Credits' : 'List Credits'}
                                         </motion.button>
@@ -529,6 +453,8 @@ export default function MarketplacePage({
                             </div>
                         </div>
 
+                        {isWrongChain && <p style={s.errorText} role="alert">Your wallet is on another network. Switch to {chainName} to buy, list or cancel.</p>}
+                        {marketError && <p style={s.errorText} role="alert">{marketError.slice(0, 220)}</p>}
                         {listLoading ? (
                             <p style={s.muted}>Loading listings…</p>
                         ) : listings.length === 0 ? (
@@ -548,13 +474,13 @@ export default function MarketplacePage({
                                             onCancel={onCancel}
                                             isPurchasing={isPurchasing}
                                             isCancelling={isCancelling}
+                                            isWrongChain={isWrongChain}
                                             index={i}
                                         />
                                     ))}
                                 </AnimatePresence>
                             </motion.div>
                         )}
-                        {purchaseError && <p style={s.errorText}>{purchaseError.message?.slice(0, 160)}</p>}
                     </motion.div>
 
                     {/* Live On-Chain Feed */}
@@ -586,6 +512,7 @@ export default function MarketplacePage({
                         loading={myRequestsLoading}
                         error={myRequestsError}
                         onRefresh={onRefreshRequests}
+                        token={token}
                     />
                 </div>
             </div>
@@ -662,12 +589,6 @@ const s = {
         fontSize: '1.1rem',
         fontWeight: 800,
         margin: 0,
-    },
-    mainGrid: {
-        display: 'grid',
-        gridTemplateColumns: '1fr 2fr',
-        gap: '1.25rem',
-        alignItems: 'start',
     },
     leftCol: { display: 'flex', flexDirection: 'column', gap: '1rem' },
     rightCol: { display: 'flex', flexDirection: 'column', gap: '1.25rem' },
@@ -750,20 +671,6 @@ const s = {
         borderBottom: '1px solid var(--obs-border)',
     },
     posLabel: { fontSize: '0.85rem', color: 'var(--obs-text-2)', display: 'flex', alignItems: 'center', gap: '0.4rem' },
-    // Calculator
-    groupLabel: {
-        fontSize: '0.72rem',
-        fontWeight: 700,
-        textTransform: 'uppercase',
-        letterSpacing: '0.08em',
-        color: 'var(--obs-text-3)',
-        margin: 0,
-    },
-    calcGrid: {
-        display: 'grid',
-        gridTemplateColumns: '1fr 1fr',
-        gap: '0.75rem',
-    },
     formField: { display: 'flex', flexDirection: 'column', gap: '0.3rem' },
     label: { fontSize: '0.75rem', fontWeight: 600, color: 'var(--obs-text-2)' },
     input: {
@@ -777,49 +684,6 @@ const s = {
         outline: 'none',
         transition: 'border-color 0.2s, background 0.25s',
         width: '100%',
-    },
-    resultBox: {
-        background: 'var(--obs-surface-2)',
-        border: '1px solid var(--obs-border)',
-        borderRadius: '0.75rem',
-        padding: '0.85rem 1rem',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '0.5rem',
-        transition: 'background 0.25s',
-    },
-    resultRow: {
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        fontSize: '0.875rem',
-    },
-    mintChip: {
-        background: 'var(--obs-green-dim)',
-        color: 'var(--obs-green)',
-        border: '1px solid rgba(16,185,129,0.2)',
-        borderRadius: '9999px',
-        padding: '0.15rem 0.6rem',
-        fontSize: '0.72rem',
-        fontWeight: 700,
-    },
-    debtChip: {
-        background: 'var(--obs-red-dim)',
-        color: 'var(--obs-red)',
-        border: '1px solid rgba(248,113,113,0.2)',
-        borderRadius: '9999px',
-        padding: '0.15rem 0.6rem',
-        fontSize: '0.72rem',
-        fontWeight: 700,
-    },
-    successBox: {
-        background: 'var(--obs-green-dim)',
-        border: '1px solid rgba(16,185,129,0.2)',
-        borderRadius: '0.65rem',
-        padding: '0.75rem 1rem',
-        color: 'var(--obs-green)',
-        fontSize: '0.85rem',
-        fontWeight: 600,
     },
     errorText: { color: 'var(--obs-red)', fontSize: '0.8rem' },
     // Buttons

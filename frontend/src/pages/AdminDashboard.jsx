@@ -1,21 +1,21 @@
 /**
  * pages/AdminDashboard.jsx
  *
- * Two-section admin command center:
- *  1. Verified Network Entities  — on-chain data via usePublicCarbonData()
- *  2. Pending Validation Queue   — MongoDB data via GET /api/requests/pending
+ * Two sections for admins:
+ *  1. Reports waiting for review — components/ReportQueue.jsx
+ *  2. Network wallets            — indexed blockchain data via usePublicCarbonData()
  *
  * Role enforcement is done server-side (requireAdmin middleware).
  * Only rendered in App.jsx when user.role === 'ADMIN'.
  */
 
-import { useState, useCallback, useEffect } from 'react'
+import { useState } from 'react'
 // eslint-disable-next-line no-unused-vars
 import { motion, AnimatePresence } from 'framer-motion'
 import { useAccount } from 'wagmi'
 import { usePublicCarbonData } from '../hooks/usePublicCarbonData'
 import { SpotlightCard } from '../components/SpotlightCard'
-import { apiGet, apiPost } from '../lib/apiClient'
+import { ReportQueue } from '../components/ReportQueue'
 import { shortenAddr } from '../utils/formatters'
 
 const PAGE_SIZE = 8
@@ -70,7 +70,7 @@ function BusinessRegistry() {
             {/* Section header */}
             <div style={s.secHeader}>
                 <div>
-                    <h2 style={s.secTitle}>🌐 Verified Network Entities</h2>
+                    <h2 style={s.secTitle}>🌐 Network wallets</h2>
                     <p style={s.secSub}>
                         All wallet addresses that have interacted with the CarboCred token contract on-chain.
                         Balances auto-refresh every 30 seconds.
@@ -217,195 +217,6 @@ function BusinessRegistry() {
     )
 }
 
-// ── Section 2: Validation Queue ────────────────────────────────────────────
-function ValidationQueue({ token }) {
-    const [requests, setRequests] = useState([])
-    const [loading, setLoading] = useState(false)
-    const [error, setError] = useState(null)
-    const [actions, setActions] = useState({})
-
-    const fetchPending = useCallback(async () => {
-        setLoading(true)
-        setError(null)
-        try {
-            const json = await apiGet('/api/requests/pending', { token })
-            setRequests(json.requests)
-        } catch (err) {
-            setError(err.message)
-        } finally {
-            setLoading(false)
-        }
-    }, [token])
-
-    useEffect(() => {
-        if (token) fetchPending()
-    }, [token, fetchPending])
-
-    async function handleApprove(id) {
-        setActions(prev => ({ ...prev, [id]: { state: 'approving' } }))
-        try {
-            const json = await apiPost(`/api/requests/${id}/approve`, undefined, { token })
-            setActions(prev => ({ ...prev, [id]: { state: 'approved', txHash: json.txHash } }))
-            setTimeout(() => setRequests(prev => prev.filter(r => r._id !== id)), 3500)
-        } catch (err) {
-            setActions(prev => ({ ...prev, [id]: { state: 'error', message: err.message } }))
-        }
-    }
-
-    async function handleReject(id) {
-        setActions(prev => ({ ...prev, [id]: { state: 'rejecting' } }))
-        try {
-            await apiPost(`/api/requests/${id}/reject`, undefined, { token })
-            setRequests(prev => prev.filter(r => r._id !== id))
-        } catch (err) {
-            setActions(prev => ({ ...prev, [id]: { state: 'error', message: err.message } }))
-        }
-    }
-
-    const pendingCount = requests.filter(r => !actions[r._id]?.state || actions[r._id]?.state === 'error').length
-
-    return (
-        <motion.section
-            initial={{ opacity: 0 }}
-            whileInView={{ opacity: 1 }}
-            viewport={{ once: true }}
-            style={s.section}
-        >
-            <div style={s.secHeader}>
-                <div>
-                    <h2 style={s.secTitle}>⏳ Pending Validation Queue</h2>
-                    <p style={s.secSub}>
-                        Review submitted carbon credit and debt claims. Approved requests trigger on-chain minting via the backend signer.
-                        Rejected requests are permanently dismissed.
-                    </p>
-                </div>
-                <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
-                    {pendingCount > 0 && (
-                        <motion.span
-                            initial={{ scale: 0.9, opacity: 0 }}
-                            animate={{ scale: 1, opacity: 1 }}
-                            style={{ ...s.pill, background: 'var(--obs-red-dim)', color: 'var(--obs-red)', border: '1px solid rgba(248,113,113,0.25)' }}
-                        >
-                            {pendingCount} awaiting review
-                        </motion.span>
-                    )}
-                    <motion.button
-                        whileHover={{ scale: 1.05 }}
-                        whileTap={{ scale: 0.95 }}
-                        style={s.iconBtn}
-                        onClick={fetchPending}
-                        disabled={!token || loading}
-                    >
-                        {loading ? '⟳ Loading…' : '↻ Refresh'}
-                    </motion.button>
-                </div>
-            </div>
-
-            {error && <div style={s.errorBanner}>⚠ {error}</div>}
-
-            {loading && requests.length === 0 ? (
-                <p style={s.muted}>Loading pending requests…</p>
-            ) : requests.length === 0 ? (
-                <SpotlightCard style={{ ...s.tableCard, textAlign: 'center', padding: '3rem' }}>
-                    <span style={{ fontSize: '2.5rem' }}>✅</span>
-                    <p style={{ marginTop: '0.75rem', color: 'var(--obs-text-2)', fontSize: '1rem' }}>
-                        All caught up — no pending requests.
-                    </p>
-                </SpotlightCard>
-            ) : (
-                <div style={s.cardGrid}>
-                    <AnimatePresence>
-                        {requests.map((req, idx) => {
-                            const action = actions[req._id]
-                            const isWorking = action?.state === 'approving' || action?.state === 'rejecting'
-                            const isCredit = req.type === 'CREDIT'
-
-                            return (
-                                <motion.div
-                                    key={req._id}
-                                    initial={{ opacity: 0, y: 15 }}
-                                    animate={{ opacity: 1, y: 0 }}
-                                    exit={{ opacity: 0, scale: 0.95 }}
-                                    transition={{ delay: idx * 0.08 }}
-                                >
-                                    <SpotlightCard style={s.reqCard}>
-                                        {/* Type banner */}
-                                        <div style={{ ...s.typeBanner, background: isCredit ? 'var(--obs-green-dim)' : 'var(--obs-red-dim)', borderColor: isCredit ? 'rgba(16,185,129,0.2)' : 'rgba(248,113,113,0.2)' }}>
-                                            <span style={{ fontWeight: 700, color: isCredit ? 'var(--obs-green)' : 'var(--obs-red)', fontSize: '0.8rem', letterSpacing: '0.04em' }}>
-                                                {isCredit ? '🌱 CARBON REDUCTION' : '🏭 CARBON EMISSION'}
-                                            </span>
-                                            <span style={s.reqTime}>{timeAgo(req.createdAt)}</span>
-                                        </div>
-
-                                        {/* Body */}
-                                        <div style={s.reqBody}>
-                                            <div style={s.reqRow}>
-                                                <span style={s.reqLabel}>Entity</span>
-                                                <code style={s.code}>{truncate(req.entityAddress)}</code>
-                                            </div>
-                                            <div style={s.reqRow}>
-                                                <span style={s.reqLabel}>Amount</span>
-                                                <span style={{ fontFamily: 'monospace', fontWeight: 700, fontSize: '1.1rem', color: 'var(--obs-text-1)' }}>
-                                                    {req.amount?.toLocaleString()} <span style={{ fontSize: '0.75rem', color: 'var(--obs-text-3)' }}>credits</span>
-                                                </span>
-                                            </div>
-                                            <div style={s.reqRow}>
-                                                <span style={s.reqLabel}>Reason</span>
-                                                <span style={{ color: 'var(--obs-text-2)', fontSize: '0.875rem', lineHeight: 1.5 }}>
-                                                    {req.reason}
-                                                </span>
-                                            </div>
-                                        </div>
-
-                                        {/* Actions */}
-                                        <div style={s.reqActions}>
-                                            {action?.state === 'approved' ? (
-                                                <div style={{ textAlign: 'center' }}>
-                                                    <span style={{ color: 'var(--obs-green)', fontWeight: 700, fontSize: '0.85rem' }}>✅ Approved & Minted</span>
-                                                    {action.txHash && (
-                                                        <p style={{ marginTop: '0.25rem' }}>
-                                                            <code style={{ fontSize: '0.65rem', color: 'var(--obs-text-3)' }}>{action.txHash.slice(0, 22)}…</code>
-                                                        </p>
-                                                    )}
-                                                </div>
-                                            ) : action?.state === 'error' ? (
-                                                <p style={{ color: 'var(--obs-red)', fontSize: '0.78rem', textAlign: 'center' }}>
-                                                    ⚠ {action.message?.slice(0, 80)}
-                                                </p>
-                                            ) : (
-                                                <>
-                                                    <motion.button
-                                                        whileHover={!isWorking ? { scale: 1.05 } : {}}
-                                                        whileTap={!isWorking ? { scale: 0.95 } : {}}
-                                                        style={isWorking ? s.btnDisabled : s.btnApprove}
-                                                        onClick={() => handleApprove(req._id)}
-                                                        disabled={isWorking}
-                                                    >
-                                                        {action?.state === 'approving' ? '⟳ Minting…' : '✓ Approve & Mint'}
-                                                    </motion.button>
-                                                    <motion.button
-                                                        whileHover={!isWorking ? { scale: 1.05 } : {}}
-                                                        whileTap={!isWorking ? { scale: 0.95 } : {}}
-                                                        style={isWorking ? s.btnDisabled : s.btnReject}
-                                                        onClick={() => handleReject(req._id)}
-                                                        disabled={isWorking}
-                                                    >
-                                                        {action?.state === 'rejecting' ? '⟳…' : '✕ Reject'}
-                                                    </motion.button>
-                                                </>
-                                            )}
-                                        </div>
-                                    </SpotlightCard>
-                                </motion.div>
-                            )
-                        })}
-                    </AnimatePresence>
-                </div>
-            )}
-        </motion.section>
-    )
-}
-
 // ── Main Component ─────────────────────────────────────────────────────────
 export default function AdminDashboard({ token }) {
     const { address } = useAccount()
@@ -420,16 +231,16 @@ export default function AdminDashboard({ token }) {
             {/* Page Header */}
             <div style={s.pageHeader}>
                 <div>
-                    <h1 style={s.pageTitle}>🏛 Government Admin Panel</h1>
+                    <h1 style={s.pageTitle}>🏛 Admin</h1>
                     <p style={s.pageSub}>
-                        Command center for reviewing on-chain entity balances and approving pending credit/debt requests before minting.
+                        Review activity reports and see the balances of every wallet.
                         {address && <span style={{ marginLeft: '0.5rem', color: 'var(--obs-text-3)', fontSize: '0.8rem', fontFamily: 'monospace' }}>({truncate(address)})</span>}
                     </p>
                 </div>
             </div>
 
+            {token && <ReportQueue key={token} token={token} />}
             <BusinessRegistry />
-            <ValidationQueue key={token} token={token} />
         </motion.div>
     )
 }
@@ -619,77 +430,6 @@ const s = {
         cursor: 'pointer', fontFamily: 'inherit', transition: 'all 0.15s',
     },
     pageInfo: { color: 'var(--obs-text-3)', fontSize: '0.8rem' },
-    // Validation queue
-    cardGrid: {
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
-        gap: '1.25rem',
-    },
-    reqCard: {
-        background: 'var(--obs-surface)',
-        border: '1px solid var(--obs-border)',
-        borderRadius: '1rem',
-        overflow: 'hidden',
-        display: 'flex',
-        flexDirection: 'column',
-        transition: 'background 0.25s, border-color 0.2s',
-    },
-    typeBanner: {
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        padding: '0.6rem 1rem',
-        borderBottom: '1px solid',
-    },
-    reqTime: { color: 'var(--obs-text-3)', fontSize: '0.72rem' },
-    reqBody: {
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '0.75rem',
-        padding: '1rem',
-        flex: 1,
-    },
-    reqRow: {
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '0.2rem',
-    },
-    reqLabel: {
-        fontSize: '0.68rem',
-        fontWeight: 700,
-        textTransform: 'uppercase',
-        letterSpacing: '0.07em',
-        color: 'var(--obs-text-3)',
-    },
-    reqActions: {
-        display: 'flex',
-        gap: '0.6rem',
-        padding: '0.75rem 1rem 1rem',
-        borderTop: '1px solid var(--obs-border)',
-        alignItems: 'center',
-        justifyContent: 'center',
-        flexWrap: 'wrap',
-    },
-    btnApprove: {
-        background: 'linear-gradient(135deg, var(--obs-green) 0%, #059669 100%)',
-        color: '#fff', border: 'none', borderRadius: '0.45rem',
-        padding: '0.45rem 1rem', fontSize: '0.8rem', fontWeight: 700,
-        cursor: 'pointer', fontFamily: 'inherit', transition: 'all 0.15s',
-        flex: 1, whiteSpace: 'nowrap',
-    },
-    btnReject: {
-        background: 'var(--obs-red-dim)', color: 'var(--obs-red)',
-        border: '1px solid rgba(248,113,113,0.3)', borderRadius: '0.45rem',
-        padding: '0.45rem 1rem', fontSize: '0.8rem', fontWeight: 700,
-        cursor: 'pointer', fontFamily: 'inherit', transition: 'all 0.15s',
-        flex: 1, whiteSpace: 'nowrap',
-    },
-    btnDisabled: {
-        background: 'var(--obs-surface-2)', color: 'var(--obs-text-3)',
-        border: '1px solid var(--obs-border)', borderRadius: '0.45rem',
-        padding: '0.45rem 1rem', fontSize: '0.8rem', fontWeight: 700,
-        cursor: 'not-allowed', fontFamily: 'inherit', flex: 1, whiteSpace: 'nowrap',
-    },
     iconBtn: {
         background: 'var(--obs-surface-2)', border: '1px solid var(--obs-border)',
         color: 'var(--obs-text-2)', borderRadius: '0.5rem',

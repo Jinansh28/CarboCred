@@ -66,8 +66,8 @@ export default function LoginPage({ onSwitchToSignup }) {
 
                 <form onSubmit={handleSubmit} style={s.form}>
                     <div style={s.field}>
-                        <label style={s.label}>Email address</label>
-                        <input
+                        <label style={s.label} htmlFor="login-email">Email address</label>
+                        <input id="login-email"
                             style={s.input}
                             type="email"
                             required
@@ -79,8 +79,8 @@ export default function LoginPage({ onSwitchToSignup }) {
                         />
                     </div>
                     <div style={s.field}>
-                        <label style={s.label}>Password</label>
-                        <input
+                        <label style={s.label} htmlFor="login-password">Password</label>
+                        <input id="login-password"
                             style={s.input}
                             type="password"
                             required

@@ -143,6 +143,13 @@ contract CarbonMarketplace is ReentrancyGuard {
             "Marketplace: total price overflow"
         );
 
+        // int256(amount) below turns 2^255 or more into a negative number, which would pass the
+        // gate. Solidity checks arithmetic for overflow, but not type conversions.
+        require(
+            amount <= creditToken.balanceOf(msg.sender, creditToken.CREDIT_TOKEN()),
+            "Marketplace: insufficient available net credits (check locked listings)"
+        );
+
         // ── Net position gate (v2: deducts already-locked credits) ────────────
         // availableNet = netCredits(seller) - lockedCredits[seller]
         // This prevents:
@@ -152,7 +159,8 @@ contract CarbonMarketplace is ReentrancyGuard {
         uint256 locked    = lockedCredits[msg.sender];
 
         // netPos - int256(locked) >= int256(amount)
-        // Safe cast: locked is always <= credits so locked <= uint max of credits
+        // Safe casts: amount is at most a real balance, and locked is a sum of such amounts.
+        // Reaching 2^255 would take that many minted credits.
         require(
             netPos - int256(locked) >= int256(amount),
             "Marketplace: insufficient available net credits (check locked listings)"

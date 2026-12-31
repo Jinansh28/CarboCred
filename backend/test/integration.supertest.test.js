@@ -7,9 +7,7 @@ import mongoose from "mongoose";
 import { ethers } from "ethers";
 import { app } from "../index.js";
 import User from "../src/models/User.js";
-import CreditRequest from "../src/models/CreditRequest.js";
 import EntityProfile from "../src/models/EntityProfile.js";
-import { createCreditRequestRouter } from "../src/routes/creditRequest.routes.js";
 import { createAuthRateLimiter } from "../src/middleware/rateLimiters.js";
 import { createErrorHandler } from "../src/middleware/errorHandler.js";
 import { createReadinessHandler } from "../src/middleware/readiness.js";
@@ -19,7 +17,6 @@ import { buildProfileSignatureMessage } from "../src/controllers/entityProfile.c
 
 function createInMemoryStores() {
     const users = new Map();
-    const requests = new Map();
     const profiles = new Map();
 
     function matchDoc(doc, filter = {}) {
@@ -71,7 +68,7 @@ function createInMemoryStores() {
             if (!existing) return null;
             const next = { ...existing, ...(update.$set ?? {}) };
             users.set(String(id), next);
-            return options.new ? { ...next } : { ...existing };
+            return options.returnDocument === 'after' ? { ...next } : { ...existing };
         });
 
         mock.method(User, "findOneAndUpdate", async (filter = {}, update = {}, options = {}) => {
@@ -79,70 +76,10 @@ function createInMemoryStores() {
                 if (matchDoc(doc, filter)) {
                     const next = { ...doc, ...(update.$set ?? {}) };
                     users.set(id, next);
-                    return options.new ? { ...next } : { ...doc };
+                    return options.returnDocument === 'after' ? { ...next } : { ...doc };
                 }
             }
             return null;
-        });
-
-        mock.method(CreditRequest, "create", async (doc) => {
-            const _id = new mongoose.Types.ObjectId().toString();
-            const record = {
-                _id,
-                status: "PENDING",
-                txHash: null,
-                reviewedBy: null,
-                reviewedAt: null,
-                rejectionReason: null,
-                createdAt: new Date(),
-                ...doc,
-            };
-            requests.set(_id, record);
-            return { ...record };
-        });
-
-        mock.method(CreditRequest, "findById", async (id) => {
-            const found = requests.get(String(id));
-            return found ? { ...found } : null;
-        });
-
-        mock.method(CreditRequest, "findOneAndUpdate", async (filter = {}, update = {}, options = {}) => {
-            for (const [id, doc] of requests.entries()) {
-                if (matchDoc(doc, filter)) {
-                    const next = { ...doc, ...(update.$set ?? {}) };
-                    requests.set(id, next);
-                    return options.new ? { ...next } : { ...doc };
-                }
-            }
-            return null;
-        });
-
-        mock.method(CreditRequest, "find", (filter = {}) => {
-            let list = [...requests.values()].filter((d) => matchDoc(d, filter));
-            const chain = {
-                sort(spec) {
-                    if (spec?.createdAt === -1) {
-                        list.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-                    }
-                    return chain;
-                },
-                skip(n) {
-                    list = list.slice(n);
-                    return chain;
-                },
-                limit(n) {
-                    list = list.slice(0, n);
-                    return chain;
-                },
-                async lean() {
-                    return list.map((d) => ({ ...d }));
-                },
-            };
-            return chain;
-        });
-
-        mock.method(CreditRequest, "countDocuments", async (filter = {}) => {
-            return [...requests.values()].filter((d) => matchDoc(d, filter)).length;
         });
 
         mock.method(EntityProfile, "findOne", async (filter = {}) => {
@@ -158,7 +95,7 @@ function createInMemoryStores() {
         });
     }
 
-    return { users, requests, profiles, install };
+    return { users, profiles, install };
 }
 
 describe("M4.1 Supertest Backend Integration Suite", () => {
@@ -231,83 +168,6 @@ describe("M4.1 Supertest Backend Integration Suite", () => {
 
         assert.equal(linkRes.status, 200);
         assert.equal(linkRes.body.user.walletAddress, wallet.address.toLowerCase());
-    });
-
-    it("covers credit requests lifecycle, /mine, /pending, reject, and concurrent approve (200 + 409)", async () => {
-        const stores = createInMemoryStores();
-        stores.install();
-
-        const userId = new mongoose.Types.ObjectId().toString();
-        const adminId = new mongoose.Types.ObjectId().toString();
-        const walletAddr = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
-
-        stores.users.set(userId, { _id: userId, email: "u@example.com", role: "USER", walletAddress: walletAddr.toLowerCase() });
-        stores.users.set(adminId, { _id: adminId, email: "a@example.com", role: "ADMIN" });
-
-        const userToken = jwt.sign({ id: userId }, process.env.JWT_SECRET);
-        const adminToken = jwt.sign({ id: adminId }, process.env.JWT_SECRET);
-
-        // Submit two requests against mounted app
-        const req1 = await request(app)
-            .post("/api/requests")
-            .set("Authorization", `Bearer ${userToken}`)
-            .send({ entityAddress: walletAddr, type: "CREDIT", amount: 100, reason: "Solar array" });
-        assert.equal(req1.status, 201);
-
-        const req2 = await request(app)
-            .post("/api/requests")
-            .set("Authorization", `Bearer ${userToken}`)
-            .send({ entityAddress: walletAddr, type: "DEBT", amount: 25, reason: "Diesel backup" });
-        assert.equal(req2.status, 201);
-
-        const mineRes = await request(app)
-            .get("/api/requests/mine")
-            .set("Authorization", `Bearer ${userToken}`);
-        assert.equal(mineRes.status, 200);
-        assert.equal(mineRes.body.requests.length, 2);
-
-        const pendingRes = await request(app)
-            .get("/api/requests/pending")
-            .set("Authorization", `Bearer ${adminToken}`);
-        assert.equal(pendingRes.status, 200);
-        assert.equal(pendingRes.body.requests.length, 2);
-
-        // Reject req2 on mounted app
-        const rejectRes = await request(app)
-            .post(`/api/requests/${req2.body.requestId}/reject`)
-            .set("Authorization", `Bearer ${adminToken}`)
-            .send({ rejectionReason: "Duplicate invoice" });
-        assert.equal(rejectRes.status, 200);
-        assert.equal(rejectRes.body.success, true);
-
-        // Concurrent approve with mocked 30ms awardCreditsFn via supertest
-        let awardCalls = 0;
-        const concurrentApp = express();
-        concurrentApp.use(express.json());
-        concurrentApp.use(
-            "/api/requests",
-            createCreditRequestRouter({
-                awardCreditsFn: async () => {
-                    awardCalls += 1;
-                    await new Promise((r) => setTimeout(r, 30));
-                    return { hash: "0x" + "1".repeat(64) };
-                },
-            })
-        );
-        concurrentApp.use(createErrorHandler());
-
-        const [approveA, approveB] = await Promise.all([
-            request(concurrentApp)
-                .post(`/api/requests/${req1.body.requestId}/approve`)
-                .set("Authorization", `Bearer ${adminToken}`),
-            request(concurrentApp)
-                .post(`/api/requests/${req1.body.requestId}/approve`)
-                .set("Authorization", `Bearer ${adminToken}`),
-        ]);
-
-        const statuses = [approveA.status, approveB.status].sort((a, b) => a - b);
-        assert.deepEqual(statuses, [200, 409]);
-        assert.equal(awardCalls, 1);
     });
 
     it("covers /entity/profile GET and POST ownership checks via supertest", async () => {

@@ -1,7 +1,24 @@
 import pkg from "hardhat";
+import path from "path";
+import { fileURLToPath } from "url";
 import "dotenv/config";
 
 const { ethers } = pkg;
+
+/**
+ * The backend key sits on a server, so it is the key most likely to be stolen. On a real network it
+ * must not also be the contract admin, or the thief could stop us from revoking it.
+ */
+export function resolveBackendWallet({ chainId, deployer, configured }) {
+    if (configured && !ethers.isAddress(configured)) {
+        throw new Error("BACKEND_WALLET_ADDRESS is not a valid address");
+    }
+    const isLocal = BigInt(chainId) === 31337n;
+    if (!isLocal && (!configured || configured.toLowerCase() === deployer.toLowerCase())) {
+        throw new Error("Set BACKEND_WALLET_ADDRESS to a wallet other than the deployer on public networks");
+    }
+    return configured || deployer;
+}
 
 /**
  * Deployment script for the CarboCred ecosystem (ERC-1155 edition).
@@ -25,6 +42,13 @@ async function main() {
         "ETH\n"
     );
 
+    // Checked before anything is deployed, so a wrong setting costs no gas.
+    const backendWallet = resolveBackendWallet({
+        chainId: (await ethers.provider.getNetwork()).chainId,
+        deployer: deployer.address,
+        configured: process.env.BACKEND_WALLET_ADDRESS,
+    });
+
     // Metadata URI for ERC-1155 token JSON
     // Token 0 → https://carbocred.io/meta/0.json  (CREDIT_TOKEN)
     // Token 1 → https://carbocred.io/meta/1.json  (DEBT_TOKEN)
@@ -36,6 +60,7 @@ async function main() {
     const creditToken = await CarbonCreditToken.deploy(deployer.address, metaURI);
     await creditToken.waitForDeployment();
     const tokenAddress = await creditToken.getAddress();
+    const { blockNumber } = await creditToken.deploymentTransaction().wait();
     console.log("      CarbonCreditToken deployed to:", tokenAddress);
 
     // ── Step 2: Deploy CarbonMarketplace ──────────────────────────────────────
@@ -54,7 +79,6 @@ async function main() {
     console.log("      MARKETPLACE_ROLE granted.");
 
     // ── Step 4: Grant BACKEND_ROLE ────────────────────────────────────────────
-    const backendWallet = process.env.BACKEND_WALLET_ADDRESS || deployer.address;
     console.log("\n[4/4] Granting BACKEND_ROLE to:", backendWallet);
     const BACKEND_ROLE = await creditToken.BACKEND_ROLE();
     const tx2 = await creditToken.grantRole(BACKEND_ROLE, backendWallet);
@@ -71,9 +95,14 @@ async function main() {
     console.log("\nAdd these to your .env files:");
     console.log(`  CARBON_CREDIT_TOKEN_ADDRESS=${tokenAddress}`);
     console.log(`  MARKETPLACE_ADDRESS=${marketplaceAddress}`);
+    console.log(`  START_BLOCK=${blockNumber}`);
 }
 
-main().catch((err) => {
-    console.error(err);
-    process.exitCode = 1;
-});
+const isDirectExecution = process.argv.some((arg) => path.resolve(arg) === fileURLToPath(import.meta.url));
+
+if (isDirectExecution) {
+    main().catch((err) => {
+        console.error(err);
+        process.exitCode = 1;
+    });
+}

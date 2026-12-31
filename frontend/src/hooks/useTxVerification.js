@@ -1,7 +1,7 @@
 /**
  * src/hooks/useTxVerification.js
  *
- * Trustless blockchain verification hook.
+ * Reads a transaction directly from the blockchain.
  * Queries an EVM RPC directly via viem (no login or wallet connection required),
  * validates that the transaction targeted a configured CarboCred contract,
  * and decodes protocol event logs into structured proof data.

@@ -1,5 +1,4 @@
 import { expect, it } from 'vitest'
-import { calculateCredits } from '../lib/carbonCalculator'
 import { aggregateCarbonTrends, computeCarbonAnalytics } from './carbonAnalyticsEngine'
 
 const neutral = {
@@ -19,12 +18,9 @@ it('starts neutral and safely ignores invalid inputs', () => {
 it('combines activity with on-chain balances at one kg per token', () => {
     const metrics = computeCarbonAnalytics({ electricityKWh: 1000, waterKL: 100, directCO2Kg: 15,
         treesPlanted: 5, creditsOwned: 40n, emissionsDebt: 20n })
-    expect(metrics.breakdown).toEqual({ electricityCO2: 820, waterCO2: 34.4, directCO2: 15, onChainDebt: 20 })
-    expect(metrics.totals).toEqual({ emissions: 889.4, removals: 100, creditsOwned: 40, mitigation: 140 })
-    expect(metrics.position).toEqual({ netCO2: 749.4, carbonDeficit: 749.4, carbonSurplus: 0 })
-    const activity = calculateCredits({ energyKwh: 1000, carbonEmittedKg: 15, treesPlanted: 5 })
-    expect(metrics.breakdown.electricityCO2 + metrics.breakdown.directCO2).toBe(activity.emissions)
-    expect(metrics.totals.removals).toBe(activity.reductions)
+    expect(metrics.breakdown).toEqual({ electricityCO2: 716, waterCO2: 34.4, directCO2: 15, onChainDebt: 20 })
+    expect(metrics.totals).toEqual({ emissions: 785.4, removals: 100, creditsOwned: 40, mitigation: 140 })
+    expect(metrics.position).toEqual({ netCO2: 645.4, carbonDeficit: 645.4, carbonSurplus: 0 })
 })
 
 const wallet = '0xAB'

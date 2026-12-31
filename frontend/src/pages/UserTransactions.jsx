@@ -3,7 +3,7 @@
  *
  * Main page for the user transaction history feature.
  * Displays summary statistics and the transaction table.
- * Fully trustless, reads state directly from the blockchain log events.
+ * The events come from the backend's index, or from the blockchain itself if the backend is down.
  */
 
 import React from 'react';
@@ -39,7 +39,7 @@ const itemVariants = {
 
 export default function UserTransactions() {
     const { isConnected } = useAccount();
-    const { transactions, summary, loading, error, refresh } = useUserTransactions();
+    const { transactions, total, summary, loading, error, refresh } = useUserTransactions();
 
     if (!isConnected) {
         return (
@@ -68,7 +68,7 @@ export default function UserTransactions() {
             <motion.header className="tx-header" variants={itemVariants}>
                 <div>
                     <h1 className="tx-title">Transaction History</h1>
-                    <p className="tx-subtitle">Trustless, verifiable history reconstructed directly from on-chain events.</p>
+                    <p className="tx-subtitle">Built from blockchain events. Use a transaction's hash to verify it yourself.</p>
                 </div>
 
                 <div className="tx-controls">
@@ -92,6 +92,10 @@ export default function UserTransactions() {
                 <motion.div className="tx-error" variants={itemVariants}>
                     <strong>Error:</strong> {error}
                 </motion.div>
+            )}
+
+            {total > transactions.length && (
+                <p className="tx-subtitle">Showing the newest {transactions.length} of {total} transactions. The totals include all of them.</p>
             )}
 
             {/* Summary Cards */}

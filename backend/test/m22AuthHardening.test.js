@@ -7,10 +7,8 @@ import mongoose from "mongoose";
 import { ethers } from "ethers";
 import User from "../src/models/User.js";
 import EntityProfile from "../src/models/EntityProfile.js";
-import CreditRequest from "../src/models/CreditRequest.js";
 import authRoutes from "../src/routes/auth.routes.js";
 import entityProfileRoutes from "../src/routes/entityProfile.routes.js";
-import { createCreditRequestRouter } from "../src/routes/creditRequest.routes.js";
 import { hashAccountId } from "../src/utils/hashAccountId.js";
 import { buildProfileSignatureMessage } from "../src/controllers/entityProfile.controller.js";
 import { parseCliArgs, seedAdmin } from "../scripts/seedAdmin.js";
@@ -59,14 +57,14 @@ function createInMemoryUserStore(initialUsers = []) {
                 if (!existing) return null;
                 const next = { ...existing, ...(update.$set ?? {}) };
                 store.set(String(id), next);
-                return options.new ? { ...next } : { ...existing };
+                return options.returnDocument === 'after' ? { ...next } : { ...existing };
             });
             mock.method(User, "findOneAndUpdate", async (filter = {}, update = {}, options = {}) => {
                 for (const [id, existing] of store.entries()) {
                     if (matches(existing, filter)) {
                         const next = { ...existing, ...(update.$set ?? {}) };
                         store.set(id, next);
-                        return options.new ? { ...next } : { ...existing };
+                        return options.returnDocument === 'after' ? { ...next } : { ...existing };
                     }
                 }
                 return null;
@@ -104,7 +102,6 @@ describe("M2.2 Auth Hardening, Profile Ownership, Wallet Linking & Seeder", () =
         app.use(express.json());
         app.use("/auth", authRoutes);
         app.use("/entity", entityProfileRoutes);
-        app.use("/api/requests", createCreditRequestRouter({ CreditRequestModel: CreditRequest }));
 
         server = http.createServer(app);
         await new Promise((resolve) => {
@@ -361,49 +358,6 @@ describe("M2.2 Auth Hardening, Profile Ownership, Wallet Linking & Seeder", () =
         assert.equal(okBody.success, true);
         assert.equal(okBody.profile.accountId, accountId1);
         assert.equal(okBody.profile.businessName, "SolarCorp");
-    });
-
-    it("POST /api/requests rejects mismatched entityAddress with 403 when req.user.walletAddress is linked", async () => {
-        const wallet1 = ethers.Wallet.createRandom();
-        const wallet2 = ethers.Wallet.createRandom();
-        userStore.store.get(user1Id).walletAddress = wallet1.address.toLowerCase();
-
-        mock.method(CreditRequest, "create", async (doc) => ({ _id: "req-linked-1", ...doc }));
-
-        const mismatchRes = await fetch(`${baseUrl}/api/requests`, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                Authorization: `Bearer ${user1Token}`,
-            },
-            body: JSON.stringify({
-                entityAddress: wallet2.address,
-                type: "CREDIT",
-                amount: 25,
-                reason: "Spoofed entity",
-            }),
-        });
-        assert.equal(mismatchRes.status, 403);
-        const mismatchBody = await mismatchRes.json();
-        assert.equal(mismatchBody.error, "entityAddress does not match your linked wallet.");
-
-        const matchRes = await fetch(`${baseUrl}/api/requests`, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                Authorization: `Bearer ${user1Token}`,
-            },
-            body: JSON.stringify({
-                entityAddress: wallet1.address,
-                type: "CREDIT",
-                amount: 25,
-                reason: "Own wallet submission",
-            }),
-        });
-        assert.equal(matchRes.status, 201);
-        const matchBody = await matchRes.json();
-        assert.equal(matchBody.success, true);
-        assert.equal(matchBody.requestId, "req-linked-1");
     });
 
     it("User schema keeps walletAddress undefined by default and configures sparse unique index", () => {

@@ -1,0 +1,11 @@
+{
+  "version": "rules-1.0.0",
+  "note": "Starting guesses, not measured values. Change the version whenever a number changes.",
+  "solarPlausibleShare": 0.3,
+  "historyMin": 3,
+  "historyMax": 6,
+  "debtLowRatio": 0.5,
+  "debtHighRatio": 2,
+  "unitErrorMin": 700,
+  "unitErrorMax": 1400
+}

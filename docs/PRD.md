@@ -1,5 +1,7 @@
 # CarboCred — Product Requirements Document (PRD)
 
+> **Historical document.** This is the original requirements. Many statements are no longer true. See [ARCHITECTURE.md](./ARCHITECTURE.md) for the current system and [AUDIT_REPORT_2.md](./AUDIT_REPORT_2.md) for the later audit.
+
 > **Document Status:** Baseline Audit & Target Specification  
 > **Repository:** `CarboCred`  
 > **Conventions:** Every capability is tagged with its verified implementation status in the current codebase:

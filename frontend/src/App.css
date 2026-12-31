@@ -36,9 +36,28 @@ body {
   gap: 1.5rem;
 }
 
+.market-grid {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 1.25rem;
+  align-items: start;
+}
+
 @media (max-width: 768px) {
-  .grid {
-    grid-template-columns: 1fr;
+  .grid,
+  .market-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .header,
+  .header-left,
+  .header-tabs {
+    flex-wrap: wrap;
+  }
+
+  /* A wrapped header is tall and would cover much of a small screen. */
+  .header.header {
+    position: static;
   }
 }
 

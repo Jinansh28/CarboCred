@@ -23,9 +23,11 @@ export function useEntityProfile() {
     const [loading, setLoading] = useState(false)
     const [error, setError] = useState(null)
     const [exists, setExists] = useState(false)
+    const [isKnown, setIsKnown] = useState(false) // false until the backend has answered
 
     const checkProfile = useCallback(async (id) => {
         setLoading(true)
+        setIsKnown(false)
         setError(null)
         try {
             const data = await apiGet(`/entity/profile/${id}`)
@@ -36,6 +38,7 @@ export function useEntityProfile() {
                 setBusinessName(null)
                 setExists(false)
             }
+            setIsKnown(true)
         } catch (err) {
             console.error('[useEntityProfile] checkProfile error:', err)
             setError('Failed to load profile')
@@ -100,7 +103,7 @@ export function useEntityProfile() {
         accountId,
         businessName,
         exists,
-        needsOnboarding: isConnected && !loading && !exists && accountId,
+        needsOnboarding: isConnected && !loading && isKnown && !exists && accountId,
         loading,
         error,
         createProfile,

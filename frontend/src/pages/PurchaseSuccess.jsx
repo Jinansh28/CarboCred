@@ -1,5 +1,6 @@
 import React from 'react';
 import { TransactionQR } from '../components/TransactionQR';
+import { targetChain } from '../lib/chainConfig';
 
 /**
  * Dedicated success page shown immediately after a marketplace purchase.
@@ -29,7 +30,7 @@ export default function PurchaseSuccess({ txHash, onBackToMarket }) {
             <div className="ps-hero">
                 <h1 className="ps-hero-title">Transaction Completed</h1>
                 <p className="ps-hero-sub">
-                    Your Carbon Credits have been successfully minted to your wallet.
+                    The credits were transferred to your wallet. If you had carbon debt, some of them were used to offset it.
                 </p>
             </div>
 
@@ -49,11 +50,11 @@ export default function PurchaseSuccess({ txHash, onBackToMarket }) {
                         </li>
                         <li className="ps-row">
                             <span className="ps-label">Network</span>
-                            <span className="ps-val-mono">CarboCred Protocol</span>
+                            <span className="ps-val-mono">{targetChain.name}</span>
                         </li>
                         <li className="ps-row ps-row--top-border">
                             <span className="ps-label">Verification</span>
-                            <span>100% Trustless ✅</span>
+                            <span>Scan the code to check it</span>
                         </li>
                     </ul>
 

@@ -1,5 +1,7 @@
 # CarboCred — Comprehensive Technical Audit Report
 
+> **Historical document.** This is the first audit. Many statements are no longer true. See [ARCHITECTURE.md](./ARCHITECTURE.md) for the current system and [AUDIT_REPORT_2.md](./AUDIT_REPORT_2.md) for the later audit.
+
 > **Audit Classification Standard:**
 > - **Confirmed:** Directly verified by inspecting repository source files or executing commands in this workspace.
 > - **Potential:** Plausible flaw or risk identified through static inspection that requires live runtime/DB/load validation.

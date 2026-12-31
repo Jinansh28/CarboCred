@@ -12,10 +12,13 @@ import { ethers } from 'ethers';
 import ChainEvent from '../models/ChainEvent.js';
 import EntityProfile from '../models/EntityProfile.js';
 import { hashAccountId } from '../utils/hashAccountId.js';
+import logger from '../utils/logger.js';
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 const CREDIT_TOKEN_ID = 0n;
 const DEBT_TOKEN_ID = 1n;
+const DEFAULT_CACHE_MS = 5_000;
+const MAX_CACHED_CHAINS = 10; // chainId comes from the URL, so the number of keys needs a limit
 
 const SEMANTIC_TOKEN_EVENTS = new Set([
     'CreditsAwarded',
@@ -151,6 +154,7 @@ export function aggregateFirmsAndStats(events = []) {
     }
 
     const firms = [];
+    const negativeBalances = [];
     let activeCredits = 0n;
     let activeDebt = 0n;
     let netPositive = 0;
@@ -160,6 +164,7 @@ export function aggregateFirmsAndStats(events = []) {
         const credits = firm.credits < 0n ? 0n : firm.credits;
         const debt = firm.debt < 0n ? 0n : firm.debt;
         const net = credits - debt;
+        if (firm.credits < 0n || firm.debt < 0n) negativeBalances.push(firm.address);
 
         activeCredits += credits;
         activeDebt += debt;
@@ -183,6 +188,7 @@ export function aggregateFirmsAndStats(events = []) {
 
     return {
         firms,
+        negativeBalances,
         stats: {
             totalCreditsIssued: totalCreditsIssued.toString(),
             totalDebtIssued: totalDebtIssued.toString(),
@@ -403,21 +409,49 @@ export function createEventsRouter({
     ChainEventModel = ChainEvent,
     EntityProfileModel = EntityProfile,
     marketplaceAddress = process.env.MARKETPLACE_ADDRESS,
+    tokenAddress = process.env.CARBON_CREDIT_TOKEN_ADDRESS,
+    cacheMs = DEFAULT_CACHE_MS,
+    log = logger,
 } = {}) {
     const router = express.Router();
+
+    // Events of contracts from an earlier deployment stay in the database but must not be counted.
+    const contracts = tokenAddress
+        ? [tokenAddress, marketplaceAddress].filter(Boolean).map((address) => address.toLowerCase())
+        : [];
+    const buildFilter = (query) => ({
+        ...buildChainFilter(query),
+        ...(contracts.length ? { contractAddress: { $in: contracts } } : {}),
+    });
+
+    // Adding up all events is the expensive part, and it is the same for every visitor.
+    const cache = new Map();
+    function loadTotals(query) {
+        const filter = buildFilter(query);
+        const key = String(filter.chainId ?? 'all');
+        const cached = cache.get(key);
+        if (cached && Date.now() - cached.at < cacheMs) return cached.totals;
+
+        const totals = (async () => {
+            const events = await ChainEventModel.find(filter).sort({ blockNumber: 1, logIndex: 1 }).lean();
+            const result = aggregateFirmsAndStats(events);
+            if (result.negativeBalances.length) {
+                log.warn({ addresses: result.negativeBalances }, '[Events] Negative balances: some events are missing');
+            }
+            return result;
+        })();
+        totals.catch(() => cache.delete(key));
+        if (cache.size >= MAX_CACHED_CHAINS) cache.clear();
+        cache.set(key, { at: Date.now(), totals });
+        return totals;
+    }
 
     // ── GET /api/events/firms ─────────────────────────────────────────────────
     router.get('/firms', async (req, res, next) => {
         try {
             const { page, limit } = parsePagination(req.query);
             const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
-            const filter = buildChainFilter(req.query);
-
-            const events = await ChainEventModel.find(filter)
-                .sort({ blockNumber: 1, logIndex: 1 })
-                .lean();
-
-            const { firms } = aggregateFirmsAndStats(events);
+            const { firms } = await loadTotals(req.query);
 
             const accountIdToAddr = new Map();
             const accountIds = firms.map((f) => {
@@ -468,12 +502,7 @@ export function createEventsRouter({
     // ── GET /api/events/global-stats ──────────────────────────────────────────
     router.get('/global-stats', async (req, res, next) => {
         try {
-            const filter = buildChainFilter(req.query);
-            const events = await ChainEventModel.find(filter)
-                .sort({ blockNumber: 1, logIndex: 1 })
-                .lean();
-
-            const { stats } = aggregateFirmsAndStats(events);
+            const { stats } = await loadTotals(req.query);
             res.json({ success: true, stats });
         } catch (err) {
             return next(err);
@@ -493,7 +522,7 @@ export function createEventsRouter({
 
             const { page, limit } = parsePagination(req.query);
             const filter = {
-                ...buildChainFilter(req.query),
+                ...buildFilter(req.query),
                 participants: address.toLowerCase(),
             };
 

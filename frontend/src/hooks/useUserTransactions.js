@@ -123,6 +123,7 @@ export function useUserTransactions() {
                         transactions: hydrateIndexedTransactions(data.transactions),
                         balanceLogs: hydrateIndexedBalanceLogs(data.balanceLogs),
                         indexedSummary: hydrateIndexedSummary(data.summary),
+                        total: data.pagination?.total ?? 0,
                     });
                     setLoading(false);
                     return;
@@ -210,5 +211,5 @@ export function useUserTransactions() {
 
     const refresh = useCallback(() => setTick(t => t + 1), []);
 
-    return { transactions, balanceLogs, address, summary, loading, error, refresh };
+    return { transactions, total: history.total ?? transactions.length, balanceLogs, address, summary, loading, error, refresh };
 }

@@ -1,5 +1,7 @@
 # CarboCred — Final Comprehensive Repository Audit, Architecture & Resume-Readiness Analysis
 
+> **Historical document.** This is the first project analysis. Many statements are no longer true. See [ARCHITECTURE.md](./ARCHITECTURE.md) for the current system and [AUDIT_REPORT_2.md](./AUDIT_REPORT_2.md) for the later audit.
+
 > **Primary Deliverable** | **Companion Docs:** [PRD](./docs/PRD.md) · [TRD](./docs/TRD.md) · [Architecture](./ARCHITECTURE.md) · [Audit Report](./docs/AUDIT_REPORT.md) · [Roadmap](./docs/ROADMAP.md) · [Tasks](./docs/TASKS.md)  
 > **Audit Policy:** Every claim below is grounded strictly in inspected source files and observed tool execution outputs (`npx hardhat test`, `npx hardhat compile`, `npm run lint`, `npm run build`, `npm audit`, `npm outdated`, `node --check`). Unexecuted live runtime/DB/browser flows are explicitly marked **Unverified**.
 

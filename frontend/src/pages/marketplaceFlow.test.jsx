@@ -16,7 +16,11 @@ const {
     mockRefetchMyRequests,
     mockPositionState,
     mockMyRequestsState,
+    mockWallet,
+    mockListings,
 } = vi.hoisted(() => ({
+    mockWallet: { chainId: 11155111 },
+    mockListings: [],
     mockRefetchPos: vi.fn(async () => {}),
     mockRefetchListings: vi.fn(async () => {}),
     mockListCredits: vi.fn(),
@@ -53,12 +57,12 @@ vi.mock('../context/AuthContext', () => ({
 }))
 
 vi.mock('wagmi', () => ({
-    useAccount: () => ({ address: ENTITY, isConnected: true }),
+    useAccount: () => ({ address: ENTITY, isConnected: true, chainId: mockWallet.chainId }),
     useConnect: () => ({ connect: vi.fn(), error: null }),
     useDisconnect: () => ({ disconnect: vi.fn() }),
-    useChainId: () => 31337, // Wrong chain compared to targetChain (11155111)
     useSwitchChain: () => ({ switchChain: vi.fn() }),
     useConnectors: () => ([]),
+    useSignMessage: () => ({ signMessageAsync: vi.fn() }),
 }))
 
 vi.mock('../hooks/useEntityPosition', () => ({
@@ -70,9 +74,9 @@ vi.mock('../hooks/useEntityPosition', () => ({
 }))
 
 vi.mock('../hooks/useMarketplace', () => ({
-    useActiveListings: () => ({ listings: [], isLoading: false, refetch: mockRefetchListings }),
-    useListCredits: () => ({ listCredits: mockListCredits, isPending: false, error: null }),
-    usePurchaseListing: () => ({ purchase: mockPurchase, isPending: false, error: null }),
+    useActiveListings: () => ({ listings: mockListings, isLoading: false, refetch: mockRefetchListings }),
+    useListCredits: () => ({ listCredits: mockListCredits, isPending: false }),
+    usePurchaseListing: () => ({ purchase: mockPurchase, isPending: false }),
     useCancelListing: () => ({ cancel: mockCancel, isPending: false }),
 }))
 
@@ -85,10 +89,11 @@ vi.mock('../hooks/useCarbonAward', () => ({
         isSubmitting: false,
         result: null,
         error: null,
-        submitActivity: mockSubmitActivity,
-        reset: vi.fn(),
+        submitReport: mockSubmitActivity,
     }),
 }))
+
+vi.mock('../hooks/useFactorSet', () => ({ useFactorSet: () => null }))
 
 vi.mock('../hooks/useEntityProfile', () => ({
     useEntityProfile: () => ({
@@ -131,6 +136,8 @@ describe('MarketplacePage FeedItem, My Requests, and App tx confirmation flow', 
         mockPositionState.netCredits = 100n
         mockPositionState.availableNetCredits = 40n
         mockMyRequestsState.requests = []
+        mockWallet.chainId = 11155111
+        mockListings.length = 0
     })
 
     afterEach(() => {
@@ -160,8 +167,6 @@ describe('MarketplacePage FeedItem, My Requests, and App tx confirmation flow', 
                 listings={[]}
                 events={events}
                 wsConnected
-                calcInputs={{}}
-                calcResult={{ emissions: 0, reductions: 0, net: 0 }}
             />
         )
 
@@ -230,15 +235,15 @@ describe('MarketplacePage FeedItem, My Requests, and App tx confirmation flow', 
                 myRequests={result.current.requests}
                 myRequestsLoading={result.current.loading}
                 onRefreshRequests={result.current.refetch}
-                calcInputs={{}}
-                calcResult={{ emissions: 0, reductions: 0, net: 0 }}
             />
         )
 
         expect(screen.getByText('My Requests')).toBeInTheDocument()
-        expect(screen.getByText('APPROVED')).toBeInTheDocument()
-        expect(screen.getByText('REJECTED')).toBeInTheDocument()
-        expect(screen.getByText('PENDING')).toBeInTheDocument()
+        expect(screen.getByText('Approved and issued')).toBeInTheDocument()
+        expect(screen.getByText('Rejected')).toBeInTheDocument()
+        expect(screen.getByText('Waiting for review')).toBeInTheDocument()
+        expect(screen.getByText('80 kg credits')).toBeInTheDocument()
+        expect(screen.getByText('25 kg debt')).toBeInTheDocument()
         expect(screen.getByText(/Duplicate report/)).toBeInTheDocument()
         expect(screen.getByText('0xaaaa…aaaa')).toBeInTheDocument()
     })
@@ -250,9 +255,6 @@ describe('MarketplacePage FeedItem, My Requests, and App tx confirmation flow', 
         }))
 
         render(<App />)
-
-        // Dynamic wrong-chain prompt uses targetChain.name ("Sepolia")
-        expect(screen.getByText(/Switch to Sepolia/i)).toBeInTheDocument()
 
         // Switch to List Credits tab (wait for AnimatePresence mode="wait" transition)
         fireEvent.click(screen.getByRole('button', { name: /List Credits/i }))
@@ -290,6 +292,33 @@ describe('MarketplacePage FeedItem, My Requests, and App tx confirmation flow', 
         expect(priceInput).toHaveValue('')
     })
 
+    describe('buying from the App', () => {
+        const listing = { id: 7n, seller: SELLER, amount: 100n, pricePerCredit: 10_000_000_000_000_000n, status: 0, isCovered: true }
+
+        it('blocks buying and listing while the wallet is on another network', async () => {
+            mockWallet.chainId = 1
+            mockListings.push(listing)
+            render(<App />)
+
+            expect(screen.getByRole('button', { name: /Switch to Sepolia/ })).toBeInTheDocument()
+            expect(screen.getByRole('alert')).toHaveTextContent('Your wallet is on another network')
+            expect(screen.getByRole('button', { name: /Buy · 1 ETH/ })).toBeDisabled()
+            fireEvent.click(screen.getByRole('button', { name: /List Credits/ }))
+            await screen.findByText(/40 credits/)
+            expect(screen.getByRole('button', { name: /^List Credits$/ })).toBeDisabled()
+        })
+
+        it('shows a failed purchase on the page, never the success page', async () => {
+            mockListings.push(listing)
+            mockPurchase.mockRejectedValue(new Error('The transaction failed on the blockchain.'))
+            render(<App />)
+
+            fireEvent.click(screen.getByRole('button', { name: /Buy · 1 ETH/ }))
+            expect(await screen.findByRole('alert')).toHaveTextContent('The purchase did not go through. The transaction failed')
+            expect(screen.queryByText('PurchaseSuccess')).not.toBeInTheDocument()
+        })
+    })
+
     it('supports both 1-click full purchase and custom partial-fill quantity in ListingCard', () => {
         const onBuy = vi.fn()
         const listing = {
@@ -310,8 +339,6 @@ describe('MarketplacePage FeedItem, My Requests, and App tx confirmation flow', 
                 listings={[listing]}
                 events={[]}
                 onBuy={onBuy}
-                calcInputs={{}}
-                calcResult={{ emissions: 0, reductions: 0, net: 0 }}
             />
         )
 

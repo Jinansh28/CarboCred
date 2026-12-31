@@ -1,105 +1,107 @@
 /**
  * hooks/useMarketplace.js
- * Hooks for reading listings and writing list/buy/cancel transactions
- * with receipt confirmation before resolving.
+ * Hooks for reading listings and sending list, buy and cancel transactions.
  */
-import { useReadContract, useWriteContract, useWaitForTransactionReceipt, usePublicClient } from 'wagmi'
+import { useState } from 'react'
+import { useAccount, usePublicClient, useReadContract, useReadContracts, useWriteContract } from 'wagmi'
 import { parseEther } from 'viem'
 import { CONTRACT_ADDRESSES, CARBON_MARKETPLACE_ABI, ListingStatus } from '../lib/contracts'
 import { targetChainId } from '../lib/chainConfig'
 
+const market = { address: CONTRACT_ADDRESSES.marketplace, abi: CARBON_MARKETPLACE_ABI, chainId: targetChainId }
+
+/**
+ * Marks listings that cannot be bought, because the seller moved credits away or received new debt
+ * after listing. The contract then refuses every purchase from that seller (available < 0), so
+ * buyers should not be offered one. While the value is unknown the listing is shown.
+ */
+export function markCovered(openListings, availableBySeller) {
+    return openListings.map(listing => ({ ...listing, isCovered: (availableBySeller[listing.seller] ?? 0n) >= 0n }))
+}
+
 // ── Read: all active listings ─────────────────────────────────────────────
 
 export function useActiveListings() {
-    const { data: nextId } = useReadContract({
-        address: CONTRACT_ADDRESSES.marketplace,
-        abi: CARBON_MARKETPLACE_ABI,
-        functionName: 'nextListingId',
-    })
+    const { address } = useAccount()
+    const { data: nextId, refetch: refetchNextId } = useReadContract({ ...market, functionName: 'nextListingId' })
+    const total = nextId ?? 0n
 
-    const total = Number(nextId ?? 0n)
-
-    const { data: listings, isLoading, refetch } = useReadContract({
-        address: CONTRACT_ADDRESSES.marketplace,
-        abi: CARBON_MARKETPLACE_ABI,
+    const { data, isLoading, refetch: refetchAll } = useReadContract({
+        ...market,
         functionName: 'getListings',
-        args: [0n, BigInt(total)],
-        query: { enabled: total > 0 },
+        args: [0n, total],
+        query: { enabled: total > 0n },
     })
 
-    const all = listings ?? []
-    const open = all.filter(l => Number(l.status) === ListingStatus.Open)
+    const allListings = data ?? []
+    const open = allListings.filter(l => Number(l.status) === ListingStatus.Open)
 
-    return { listings: open, allListings: all, isLoading, refetch }
+    const sellers = [...new Set(open.map(l => l.seller))]
+    const { data: available, refetch: refetchAvailable } = useReadContracts({
+        contracts: sellers.map(seller => ({ ...market, functionName: 'availableNetCredits', args: [seller] })),
+        query: { enabled: sellers.length > 0 },
+    })
+    const availableBySeller = Object.fromEntries(sellers.map((seller, i) => [seller, available?.[i]?.result]))
+
+    // Sellers still see their own uncovered listings, so that they can cancel them.
+    const listings = markCovered(open, availableBySeller)
+        .filter(l => l.isCovered || l.seller.toLowerCase() === address?.toLowerCase())
+
+    async function refetch() {
+        // A new listing only shows up once the count has been read again.
+        await refetchNextId()
+        await Promise.all([refetchAll(), refetchAvailable()])
+    }
+
+    return { listings, allListings, isLoading, refetch }
 }
 
-// ── Write: list credits ───────────────────────────────────────────────────
+// ── Write ─────────────────────────────────────────────────────────────────
+
+/** Sends one marketplace transaction and resolves only after it succeeded on the right network. */
+function useMarketWrite() {
+    const publicClient = usePublicClient({ chainId: targetChainId })
+    const { writeContractAsync } = useWriteContract()
+    const [isPending, setIsPending] = useState(false)
+
+    async function send(functionName, args, value) {
+        setIsPending(true)
+        try {
+            // `market` includes the chain ID, so the wallet refuses to sign for another network.
+            const hash = await writeContractAsync({ ...market, functionName, args, ...(value != null && { value }) })
+            const receipt = await publicClient.waitForTransactionReceipt({ hash })
+            // A transaction can be included in a block and still have failed.
+            if (receipt.status !== 'success') {
+                throw new Error('The transaction failed on the blockchain. Nothing was changed, but the network fee was used.')
+            }
+            return hash
+        } finally {
+            setIsPending(false)
+        }
+    }
+
+    return { send, isPending }
+}
 
 export function useListCredits() {
-    const publicClient = usePublicClient({ chainId: targetChainId })
-    const { writeContractAsync, data: hash, isPending, error } = useWriteContract()
-    const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({ hash })
-
-    async function listCredits(amount, pricePerCreditEth) {
-        const txHash = await writeContractAsync({
-            address: CONTRACT_ADDRESSES.marketplace,
-            abi: CARBON_MARKETPLACE_ABI,
-            functionName: 'listCredits',
-            args: [amount, parseEther(pricePerCreditEth)],
-        })
-        if (publicClient && txHash) {
-            await publicClient.waitForTransactionReceipt({ hash: txHash })
-        }
-        return txHash
+    const { send, isPending } = useMarketWrite()
+    return {
+        listCredits: (amount, pricePerCreditEth) => send('listCredits', [amount, parseEther(pricePerCreditEth)]),
+        isPending,
     }
-
-    return { listCredits, hash, isPending, isConfirming, isSuccess, error }
 }
-
-// ── Write: purchase listing ───────────────────────────────────────────────
 
 export function usePurchaseListing() {
-    const publicClient = usePublicClient({ chainId: targetChainId })
-    const { writeContractAsync, data: hash, isPending, error } = useWriteContract()
-    const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({ hash })
-
-    async function purchase(listingId, totalWei, partialAmount = null) {
-        const usePartial = partialAmount != null
-        const txHash = await writeContractAsync({
-            address: CONTRACT_ADDRESSES.marketplace,
-            abi: CARBON_MARKETPLACE_ABI,
-            functionName: usePartial ? 'purchasePartial' : 'purchaseListing',
-            args: usePartial ? [listingId, BigInt(partialAmount)] : [listingId],
-            value: totalWei,
-        })
-        if (publicClient && txHash) {
-            await publicClient.waitForTransactionReceipt({ hash: txHash })
-        }
-        return txHash
+    const { send, isPending } = useMarketWrite()
+    return {
+        purchase: (listingId, totalWei, partialAmount = null) => partialAmount == null
+            ? send('purchaseListing', [listingId], totalWei)
+            : send('purchasePartial', [listingId, BigInt(partialAmount)], totalWei),
+        isPending,
     }
-
-    return { purchase, hash, isPending, isConfirming, isSuccess, error }
 }
 
-// ── Write: cancel listing ─────────────────────────────────────────────────
-
 export function useCancelListing() {
-    const publicClient = usePublicClient({ chainId: targetChainId })
-    const { writeContractAsync, data: hash, isPending, error } = useWriteContract()
-    const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({ hash })
-
-    async function cancel(listingId) {
-        const txHash = await writeContractAsync({
-            address: CONTRACT_ADDRESSES.marketplace,
-            abi: CARBON_MARKETPLACE_ABI,
-            functionName: 'cancelListing',
-            args: [listingId],
-        })
-        if (publicClient && txHash) {
-            await publicClient.waitForTransactionReceipt({ hash: txHash })
-        }
-        return txHash
-    }
-
-    return { cancel, hash, isPending, isConfirming, isSuccess, error }
+    const { send, isPending } = useMarketWrite()
+    return { cancel: listingId => send('cancelListing', [listingId]), isPending }
 }

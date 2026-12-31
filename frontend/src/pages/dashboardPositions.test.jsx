@@ -61,12 +61,12 @@ it('loads the queue after commit and retries a failed request when the token cha
     rerender(<AdminDashboard token="first" />)
     await screen.findByText(/Queue unavailable/)
     rerender(<AdminDashboard token="first" />)
-    expect(fetchPending).toHaveBeenCalledTimes(1)
+    const queueLoads = () => fetchPending.mock.calls.filter(([url]) => url.includes('/api/requests/pending'))
+    expect(queueLoads()).toHaveLength(1)
     rerender(<AdminDashboard token="second" />)
     await screen.findByText(/Queue unavailable/)
-    expect(fetchPending).toHaveBeenCalledTimes(2)
-    expect(fetchPending).toHaveBeenLastCalledWith(expect.stringMatching(/\/api\/requests\/pending$/),
-        { headers: { Authorization: 'Bearer second' } })
+    expect(queueLoads()).toHaveLength(2)
+    expect(queueLoads()[1][1]).toEqual({ headers: { Authorization: 'Bearer second' } })
 })
 
 it.each([

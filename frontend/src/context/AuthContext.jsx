@@ -1,7 +1,7 @@
 /**
  * context/AuthContext.jsx
  *
- * Provides: user, token, login(), signup(), logout()
+ * Provides: user, token, login(), signup(), logout(), updateUser()
  * JWT is persisted to localStorage so sessions survive page refreshes.
  */
 
@@ -59,7 +59,7 @@ export function AuthProvider({ children }) {
     function logout() { _clear() }
 
     return (
-        <AuthContext.Provider value={{ user, token, loading, login, signup, logout }}>
+        <AuthContext.Provider value={{ user, token, loading, login, signup, logout, updateUser: setUser }}>
             {children}
         </AuthContext.Provider>
     )

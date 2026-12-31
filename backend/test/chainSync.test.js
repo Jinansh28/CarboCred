@@ -58,11 +58,19 @@ function createInMemoryEventStore() {
 
             return { upsertedCount, upsertedIds };
         },
+        async deleteMany({ chainId, $or }) {
+            for (const [key, doc] of docs) {
+                const matches = !$or || $or.some((s) => s.txHash === doc.txHash && s.logIndex === doc.logIndex);
+                if (doc.chainId === chainId && matches) docs.delete(key);
+            }
+        },
         find(filter = {}) {
             let items = [...docs.values()].filter((doc) => {
                 if (filter.chainId != null && doc.chainId !== filter.chainId) return false;
                 if (filter.participants && !doc.participants.includes(filter.participants)) return false;
-                return true;
+                if (filter.contractAddress && !filter.contractAddress.$in.includes(doc.contractAddress)) return false;
+                const range = filter.blockNumber;
+                return !range || (doc.blockNumber >= range.$gte && doc.blockNumber <= range.$lte);
             });
 
             const chain = {
@@ -100,6 +108,102 @@ function createInMemoryEventStore() {
 
     return { ChainEventModel, SyncStateModel };
 }
+
+describe("M5.10 replaced blocks, restarted chains and old contracts", () => {
+    const silent = { warn() {}, info() {}, error() {} };
+    const tx = (digit) => "0x" + digit.repeat(64);
+
+    /** A chain whose history a test can rewrite. blocks: { [number]: { hash, awards: [[tx, amount]] } } */
+    function createChain(chainId, latest, blocks = {}, address = TOKEN_ADDR) {
+        const chain = { latest, blocks, ranges: [] };
+        chain.provider = {
+            getNetwork: async () => ({ chainId: BigInt(chainId) }),
+            getBlockNumber: async () => chain.latest,
+            getBlock: async (n) => ({ timestamp: 1_700_000_000 + n, hash: chain.blocks[n]?.hash ?? `hash-${n}` }),
+            getLogs: async ({ fromBlock, toBlock }) => {
+                chain.ranges.push([fromBlock, toBlock]);
+                return Object.entries(chain.blocks)
+                    .filter(([n]) => n >= fromBlock && n <= toBlock)
+                    .flatMap(([n, { awards = [] }]) => awards.map(([txHash, amount], logIndex) => makeRawLog({
+                        address, iface: tokenIface, eventName: "CreditsAwarded",
+                        values: [SELLER, amount, "report"], blockNumber: Number(n), txHash, logIndex,
+                    })));
+            },
+        };
+        return chain;
+    }
+    const sync = (chain, models, options) => syncMissedLogs({
+        provider: chain.provider, tokenAddress: TOKEN_ADDR, marketplaceAddress: MARKET_ADDR, log: silent, ...models, ...options,
+    });
+    const stored = (models) => [...models.ChainEventModel.docs.values()].map((d) => [d.blockNumber, d.args.amount]);
+
+    it("replaces events when a public network rewrites recent blocks", async () => {
+        const models = createInMemoryEventStore();
+        const chain = createChain(11155111, 100, { 80: { awards: [[tx("1"), 5n]] }, 95: { awards: [[tx("2"), 10n]] }, 96: { awards: [[tx("3"), 20n]] } });
+        await sync(chain, models);
+        assert.deepEqual(stored(models), [[80, "5"], [95, "10"], [96, "20"]]);
+
+        // One transaction disappears, the other lands in a later block.
+        chain.latest = 101;
+        chain.blocks = { 80: { awards: [[tx("1"), 5n]] }, 95: { hash: "new" }, 97: { awards: [[tx("3"), 20n]] } };
+        await sync(chain, models);
+        assert.deepEqual(stored(models), [[80, "5"], [97, "20"]]);
+    });
+
+    it("stays 12 blocks behind on a public network and reads the rest again without repeating events", async () => {
+        const models = createInMemoryEventStore();
+        const chain = createChain(11155111, 100, { 95: { awards: [[tx("1"), 10n]] } });
+        const broadcasts = [];
+        const options = { onEvent: (event) => broadcasts.push(event) };
+        await sync(chain, models, options);
+        await sync(chain, models, options);
+        assert.equal([...models.SyncStateModel.syncStates.values()][0].lastSyncedBlock, 88);
+        assert.deepEqual(chain.ranges, [[0, 100], [89, 100]]);
+        assert.equal(broadcasts.length, 1);
+    });
+
+    it("starts at START_BLOCK", async () => {
+        const chain = createChain(11155111, 5_000_100);
+        await sync(chain, createInMemoryEventStore(), { startBlock: 5_000_000 });
+        assert.deepEqual(chain.ranges, [[5_000_000, 5_000_100]]);
+    });
+
+    it("does not throw data away because a public provider is briefly behind", async () => {
+        const models = createInMemoryEventStore();
+        const chain = createChain(11155111, 100, { 50: { awards: [[tx("1"), 10n]] } });
+        await sync(chain, models);
+        chain.latest = 60;
+        assert.equal((await sync(chain, models)).skipped, true);
+        assert.equal(models.ChainEventModel.docs.size, 1);
+    });
+
+    for (const [name, latest] of [["shorter", 2], ["already longer", 9]]) {
+        it(`forgets the old events when a local chain restarts and is ${name}`, async () => {
+            const models = createInMemoryEventStore();
+            await sync(createChain(31337, 5, { 3: { awards: [[tx("1"), 10n]] }, 5: { hash: "old-5" } }), models);
+            await sync(createChain(31337, latest, { 1: { awards: [[tx("2"), 7n]] } }), models);
+            assert.deepEqual(stored(models), [[1, "7"]]);
+        });
+    }
+
+    it("leaves events of an earlier deployment out of the totals, and caches them briefly", async () => {
+        const models = createInMemoryEventStore();
+        const OLD_TOKEN = "0x9999999999999999999999999999999999999999";
+        await sync(createChain(11155111, 9, { 1: { awards: [[tx("1"), 1000n]] } }, OLD_TOKEN), models, { tokenAddress: OLD_TOKEN });
+        await sync(createChain(11155111, 9, { 2: { awards: [[tx("2"), 7n]] } }), models);
+        assert.equal(models.ChainEventModel.docs.size, 2);
+
+        let queries = 0;
+        const { find } = models.ChainEventModel;
+        models.ChainEventModel.find = (filter) => { queries += 1; return find(filter); };
+        const app = express();
+        app.use(createEventsRouter({ ChainEventModel: models.ChainEventModel, tokenAddress: TOKEN_ADDR, marketplaceAddress: MARKET_ADDR, log: silent }));
+        for (let i = 0; i < 3; i++) {
+            assert.equal((await request(app).get("/global-stats")).body.stats.totalCreditsIssued, "7");
+        }
+        assert.equal(queries, 1);
+    });
+});
 
 describe("M4.2 ChainEvent & SyncState schemas", () => {
     it("defines unique compound index on ChainEvent and unique key on SyncState", () => {

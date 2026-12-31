@@ -13,7 +13,6 @@ import {
     WS_MAX_PAYLOAD_BYTES,
 } from "../index.js";
 import User from "../src/models/User.js";
-import CreditRequest from "../src/models/CreditRequest.js";
 import EntityProfile from "../src/models/EntityProfile.js";
 import { hashAccountId } from "../src/utils/hashAccountId.js";
 import { buildProfileSignatureMessage } from "../src/controllers/entityProfile.controller.js";
@@ -289,7 +288,7 @@ describe("/auth routes", () => {
 });
 
 describe("/api/requests and /entity routes", () => {
-    it("POST /api/requests requires auth and validates fields", async () => {
+    it("mounts the report routes behind a login, and the factors without one", async () => {
         const unauthRes = await fetch(`${baseUrl}/api/requests`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -297,69 +296,9 @@ describe("/api/requests and /entity routes", () => {
         });
         assert.equal(unauthRes.status, 401);
 
-        mock.method(User, "findById", async () => ({ _id: "u-user", email: "u@e.com", role: "USER" }));
-        const userToken = jwt.sign({ id: "u-user" }, process.env.JWT_SECRET);
-
-        const badAddrRes = await fetch(`${baseUrl}/api/requests`, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                Authorization: `Bearer ${userToken}`,
-            },
-            body: JSON.stringify({
-                entityAddress: "invalid",
-                type: "CREDIT",
-                amount: 10,
-                reason: "Solar",
-            }),
-        });
-        assert.equal(badAddrRes.status, 400);
-
-        mock.method(CreditRequest, "create", async (doc) => ({ _id: "req-1", ...doc }));
-        const okRes = await fetch(`${baseUrl}/api/requests`, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                Authorization: `Bearer ${userToken}`,
-            },
-            body: JSON.stringify({
-                entityAddress: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
-                type: "CREDIT",
-                amount: 100,
-                reason: "Solar Q1",
-            }),
-        });
-        assert.equal(okRes.status, 201);
-        const okBody = await okRes.json();
-        assert.equal(okBody.success, true);
-        assert.equal(okBody.requestId, "req-1");
-    });
-
-    it("GET /api/requests/pending enforces ADMIN role and returns pending items", async () => {
-        mock.method(User, "findById", async (id) =>
-            id === "u-admin"
-                ? { _id: "u-admin", email: "admin@e.com", role: "ADMIN" }
-                : { _id: "u-user", email: "u@e.com", role: "USER" }
-        );
-
-        const userToken = jwt.sign({ id: "u-user" }, process.env.JWT_SECRET);
-        const forbiddenRes = await fetch(`${baseUrl}/api/requests/pending`, {
-            headers: { Authorization: `Bearer ${userToken}` },
-        });
-        assert.equal(forbiddenRes.status, 403);
-
-        mock.method(CreditRequest, "find", () => ({
-            sort: () => ({
-                lean: async () => [{ _id: "req-1", status: "PENDING", amount: 50 }],
-            }),
-        }));
-        const adminToken = jwt.sign({ id: "u-admin" }, process.env.JWT_SECRET);
-        const adminRes = await fetch(`${baseUrl}/api/requests/pending`, {
-            headers: { Authorization: `Bearer ${adminToken}` },
-        });
-        assert.equal(adminRes.status, 200);
-        const adminBody = await adminRes.json();
-        assert.equal(adminBody.requests.length, 1);
+        const factorRes = await fetch(`${baseUrl}/api/factors/current`);
+        assert.equal(factorRes.status, 200);
+        assert.equal((await factorRes.json()).factorSet.factors.gridElectricityKwh.gramsPerUnit, 716);
     });
 
     it("/entity/profile GET and POST require auth, verify EIP-191 ownership, and persist via model", async () => {

@@ -59,6 +59,8 @@ export const envSchema = z.object({
             (val) => !PLACEHOLDER_SECRET.test(val),
             'JWT_SECRET is still the example value; generate a random one'
         ),
+    // The block in which the contracts were deployed. Reading older blocks is wasted time.
+    START_BLOCK: optionalNonEmptyString(z.coerce.number().int().min(0).default(0)),
     // How many reverse proxies sit in front of the server. 0 means clients connect directly.
     TRUST_PROXY: optionalNonEmptyString(z.coerce.number().int().min(0).max(5).default(0)),
     CORS_ORIGIN: optionalNonEmptyString(z.string().trim().default(DEFAULT_CORS_ORIGIN)),

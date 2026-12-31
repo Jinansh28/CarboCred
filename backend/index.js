@@ -48,6 +48,8 @@ import authRoutes from "./src/routes/auth.routes.js";
 import entityProfileRoutes from "./src/routes/entityProfile.routes.js";
 import creditRequestRoutes from "./src/routes/creditRequest.routes.js";
 import eventsRoutes from "./src/routes/events.routes.js";
+import currentFactors from "./src/factors/index.js";
+import approvalService from "./src/services/approvalService.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.join(__dirname, ".env") });
@@ -211,8 +213,13 @@ app.use("/entity", entityProfileRoutes);
 // ── Credit Request Routes (rate-limited) ──────────────────────────────────
 app.use("/api/requests", createApiRateLimiter(), creditRequestRoutes);
 
+// ── Emission factors (public) ─────────────────────────────────────────────
+// The page uses them for its preview. The amounts that count are calculated on the server.
+app.get("/api/factors/current", (_req, res) => res.json({ success: true, factorSet: currentFactors }));
+
 // ── Indexed Event Query Routes (public, read-only) ────────────────────────
-app.use("/api/events", eventsRoutes);
+// Public and polled by every open page, so it allows more calls than the other limits.
+app.use("/api/events", createApiRateLimiter({ windowMs: 60_000, limit: 120 }), eventsRoutes);
 
 // ── Liveness & Readiness Probes ───────────────────────────────────────────
 app.get("/health", (_req, res) => res.json({ status: "ok" }));
@@ -227,6 +234,20 @@ app.use(errorHandler);
 // ── Lifecycle & Graceful Shutdown ─────────────────────────────────────────
 let signalsAttached = false;
 let shutdownPromise = null;
+let recoveryTimer = null;
+
+const RECOVERY_INTERVAL_MS = 60_000;
+
+/** Finishes approvals that an earlier stop or a slow network left behind, now and every minute. */
+export function startApprovalRecovery(service = approvalService, intervalMs = RECOVERY_INTERVAL_MS) {
+    const recover = () => service.recoverAll().catch((err) => {
+        logger.error({ err: err.message }, "[Approvals] Recovery could not run; will retry");
+    });
+    clearInterval(recoveryTimer);
+    recoveryTimer = setInterval(recover, intervalMs);
+    recoveryTimer.unref();
+    return recover();
+}
 
 export function shutdown(
     signal = "SIGTERM",
@@ -234,6 +255,7 @@ export function shutdown(
         timeoutMs = 10_000,
         exitFn = (code) => process.exit(code),
         stopListenersFn = stopListeners,
+        waitForApprovalsFn = () => approvalService.whenIdle(),
         disconnectDbFn = () => mongoose.disconnect(),
         wsServer = wss,
         httpServer = server,
@@ -252,6 +274,9 @@ export function shutdown(
         if (typeof forceTimer.unref === "function") forceTimer.unref();
 
         try {
+            clearInterval(recoveryTimer);
+            // Cutting an approval off is safe, but finishing it saves the admin a wait.
+            await waitForApprovalsFn();
             await stopListenersFn().catch((err) => {
                 logger.warn({ err }, "[Server] Error stopping blockchain listeners");
             });
@@ -306,6 +331,7 @@ export function startServer(port = DEFAULT_PORT) {
 
     server.listen(port, () => {
         logger.info({ port }, "CarboCred backend running");
+        startApprovalRecovery();
         if (process.env.MARKETPLACE_ADDRESS) {
             startListeners(broadcast);
         } else {

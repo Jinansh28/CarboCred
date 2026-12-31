@@ -1,23 +1,10 @@
 /**
  * lib/carbonCalculator.js
  *
- * Computes net carbon credits from activity inputs. One token represents 1 kg CO₂e.
+ * Works out the preview shown while a report is typed. 1 token = 1 kg CO₂e.
  *
- * EMISSION factors (add to footprint):
- *   energyKwh       — conventional grid energy consumed     (0.82 kg CO₂/kWh)
- *   carbonEmittedKg — direct smoke / CO₂ emitted in kg      (1 pt per kg)
- *   vehicleKm       — km driven in a petrol/diesel vehicle   (0.21 kg CO₂/km)
- *
- * REDUCTION factors (offset the footprint → earn credits):
- *   recycleKg       — kg of waste recycled                  (0.5 credits/kg)
- *   treesPlanted    — trees planted (annual sequestration)  (20 credits/tree)
- *   cleanEnergyKwh  — kWh of solar/wind energy generated    (0.82 credits/kWh)
- *
- * Formula:
- *   emissions  = energyKwh×0.82 + carbonEmittedKg×1 + vehicleKm×0.21
- *   reductions = recycleKg×0.5  + treesPlanted×20  + cleanEnergyKwh×0.82
- *   net        = reductions - emissions
- *   credits    = Math.max(0, Math.floor(net))   ← integer, never negative, never NaN
+ * The amounts that count are calculated by the backend (backend/src/services/reportCalculator.js).
+ * This follows the same steps with the same factors, and the backend flags any difference.
  */
 
 export function nonNegativeAmount(value) {
@@ -26,50 +13,32 @@ export function nonNegativeAmount(value) {
     return Number.isFinite(amount) && amount > 0 ? amount : 0
 }
 
-export const GRID_KG_PER_KWH = 0.82
+// Used by the "what if" sliders on the analytics page. They match factor set in-2026.1.
+export const GRID_KG_PER_KWH = 0.716
 export const TREE_KG_PER_YEAR = 20
 
-const EMISSION_FACTORS = {
-    energyKwh: GRID_KG_PER_KWH,
-    carbonEmittedKg: 1.00,
-    vehicleKm: 0.21,
-}
-
-const REDUCTION_FACTORS = {
-    recycleKg: 0.5,
-    treesPlanted: TREE_KG_PER_YEAR,
-    cleanEnergyKwh: GRID_KG_PER_KWH,
-}
+const HUNDREDTHS_OF_GRAMS_PER_KG = 100_000n
 
 /**
- * @param {{
- *   energyKwh?: number,
- *   carbonEmittedKg?: number,
- *   vehicleKm?: number,
- *   recycleKg?: number,
- *   treesPlanted?: number,
- *   cleanEnergyKwh?: number,
- * }} inputs
- * @returns {{ emissions: number, reductions: number, net: number, credits: number }}
+ * @param {Record<string, string | null>} activities  null means "not reported"
+ * @param {{ factors: Record<string, { kind: string, gramsPerUnit: number }> } | null} factorSet
+ * @returns {{ debtKg: number, creditKg: number } | null} null if a value is not a valid number yet
  */
-export function calculateCredits(inputs = {}) {
-    const energyKwh = nonNegativeAmount(inputs.energyKwh)
-    const carbonEmittedKg = nonNegativeAmount(inputs.carbonEmittedKg)
-    const vehicleKm = nonNegativeAmount(inputs.vehicleKm)
-    const recycleKg = nonNegativeAmount(inputs.recycleKg)
-    const treesPlanted = nonNegativeAmount(inputs.treesPlanted)
-    const cleanEnergyKwh = nonNegativeAmount(inputs.cleanEnergyKwh)
+export function previewReport(activities, factorSet) {
+    if (!factorSet) return null
+    const totals = { DEBT: 0n, CREDIT: 0n }
 
-    const emissions = energyKwh * EMISSION_FACTORS.energyKwh
-        + carbonEmittedKg * EMISSION_FACTORS.carbonEmittedKg
-        + vehicleKm * EMISSION_FACTORS.vehicleKm
+    for (const [name, { kind, gramsPerUnit }] of Object.entries(factorSet.factors)) {
+        const value = activities[name]
+        if (value == null) continue
+        const match = /^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(value)
+        if (!match) return null
+        const hundredths = BigInt(match[1]) * 100n + BigInt((match[2] ?? '').padEnd(2, '0'))
+        totals[kind] += hundredths * BigInt(gramsPerUnit)
+    }
 
-    const reductions = recycleKg * REDUCTION_FACTORS.recycleKg
-        + treesPlanted * REDUCTION_FACTORS.treesPlanted
-        + cleanEnergyKwh * REDUCTION_FACTORS.cleanEnergyKwh
-
-    const net = reductions - emissions
-    const credits = Math.max(0, Math.floor(net))
-
-    return { emissions, reductions, net, credits }
+    return {
+        debtKg: Number((totals.DEBT + HUNDREDTHS_OF_GRAMS_PER_KG - 1n) / HUNDREDTHS_OF_GRAMS_PER_KG),
+        creditKg: Number(totals.CREDIT / HUNDREDTHS_OF_GRAMS_PER_KG),
+    }
 }

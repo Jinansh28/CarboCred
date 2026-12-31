@@ -107,10 +107,12 @@ export function FirmTable({ firms, loading }) {
                                 <th
                                     key={col.key}
                                     className={`ft-th ${sortKey === col.key ? 'ft-th--active' : ''}`}
-                                    onClick={() => toggleSort(col.key)}
+                                    aria-sort={sortKey !== col.key ? undefined : sortDir === 'asc' ? 'ascending' : 'descending'}
                                 >
-                                    {col.label}
-                                    {sortKey === col.key && <SortIcon dir={sortDir} />}
+                                    <button type="button" className="ft-sort" onClick={() => toggleSort(col.key)}>
+                                        {col.label}
+                                        {sortKey === col.key && <SortIcon dir={sortDir} />}
+                                    </button>
                                 </th>
                             ))}
                             <th className="ft-th">Status</th>

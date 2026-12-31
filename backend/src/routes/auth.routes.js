@@ -124,7 +124,7 @@ router.get('/nonce', requireAuth, async (req, res, next) => {
         const updated = await User.findByIdAndUpdate(
             req.user._id,
             { $set: { walletNonce: nonce, walletNonceExpiresAt: expiresAt } },
-            { new: true }
+            { returnDocument: 'after' }
         );
         if (!updated) {
             return res.status(401).json({ success: false, error: 'User not found.' });
@@ -192,7 +192,7 @@ router.post('/link-wallet', requireAuth, async (req, res, next) => {
                     walletNonceExpiresAt: null,
                 },
             },
-            { new: true }
+            { returnDocument: 'after' }
         );
 
         if (!updatedUser) {

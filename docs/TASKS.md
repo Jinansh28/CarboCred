@@ -192,21 +192,22 @@ Added 2026-12-30 from [AUDIT_REPORT_2.md](./AUDIT_REPORT_2.md) and [ML_CHECK_DES
   - **Effort:** S. **Depends on:** nothing. **Who:** do steps 1 to 4 yourself; AI can help with step 5
   - **Progress:** step 5 is done (`scripts/checkSecrets.js`, run by CI). Steps 1 to 4 are open. `node scripts/checkSecrets.js origin/KK origin/hassan` still reports secrets.
 
-- [ ] **M5.2 ⭐ Reject oversized listing amounts** *(A2-03)*
+- [x] **M5.2 ⭐ Reject oversized listing amounts** *(A2-03)*
   - **Steps:** 1. Add failing tests for 2^255, 2^255+1000 and 2^256−1 at 1 wei. 2. Require the amount to be no more than the seller's credit balance before any cast. 3. Review every other `int256(...)` cast. 4. Redeploy locally.
   - **Files:** `contracts/CarbonMarketplace.sol`, `test/CarboCred.test.js`
   - **Done when:** all three listings revert and existing tests pass
   - **Test:** the three amounts, plus the net emitter partial-sale case from the audit
   - **Effort:** S. **Depends on:** nothing. **Who:** Write myself
 
-- [ ] **M5.3 ⭐ Save the transaction hash before sending** *(A2-02, A2-09, A2-10)*
+- [x] **M5.3 ⭐ Save the transaction hash before sending** *(A2-02, A2-09, A2-10)*
   - **Steps:** 1. Add the missing test that approving DEBT calls `recordDebt`. 2. Move approval logic to an `approvalService`. 3. Sign the transaction, store its hash and nonce, then send it. 4. Wait with a timeout. 5. Use a `NEEDS_CHECK` state, never `FAILED`, when the result is unknown.
   - **Files:** `backend/signer.js`, `backend/src/services/approvalService.js` (new), `backend/src/routes/creditRequest.routes.js`, `backend/src/models/CreditRequest.js`, `backend/test/`
   - **Done when:** every transaction that could be on-chain has a stored hash, and a slow one does not block the HTTP response
   - **Test:** save failure after mint; `wait()` never finishing; connection refused; reverted receipt
   - **Effort:** M. **Depends on:** nothing. **Who:** Write myself
+  - **Progress:** Checked on a local chain on 2026-12-31. That run found a further bug, now fixed: ethers reused an old nonce for the second mint.
 
-- [ ] **M5.4 ⭐ Recover unfinished approvals** *(A2-02, A2-05)*
+- [x] **M5.4 ⭐ Recover unfinished approvals** *(A2-02, A2-05)*
   - **Steps:** 1. Write `reconcile(request)`: no hash returns to `PENDING`; a successful receipt becomes `APPROVED`; a reverted one is released; a missing one is checked by nonce. 2. Run it at startup and on a timer. 3. Let shutdown wait for the current step. 4. Show unfinished requests to admins.
   - **Files:** `backend/src/services/approvalService.js`, `backend/index.js`, `frontend/src/pages/AdminDashboard.jsx`
   - **Done when:** stopping the server at any step and restarting gives exactly one mint and a correct status
@@ -220,14 +221,14 @@ Added 2026-12-30 from [AUDIT_REPORT_2.md](./AUDIT_REPORT_2.md) and [ML_CHECK_DES
   - **Test:** send the malformed frame, then expect `/health` to return 200
   - **Effort:** S. **Depends on:** nothing. **Who:** AI can help
 
-- [ ] **M5.6 ⭐ Make purchases safe** *(A2-06, A2-11)*
+- [x] **M5.6 ⭐ Make purchases safe** *(A2-06, A2-11)*
   - **Steps:** 1. Pass `chainId` in all three writes. 2. Disable actions on the wrong network. 3. Throw when a receipt is not `success`. 4. Show purchase and cancel errors on the page.
   - **Files:** `frontend/src/hooks/useMarketplace.js`, `frontend/src/App.jsx`, `frontend/src/pages/MarketplacePage.jsx`, `frontend/src/pages/PurchaseSuccess.jsx`
   - **Done when:** a reverted or wrong-network purchase never reaches the success page
   - **Test:** hook tests for wrong chain, reverted receipt and the ETH value sent
   - **Effort:** S. **Depends on:** nothing. **Who:** Write myself
 
-- [ ] **M5.7 ⭐ Require wallet ownership and separate reviewers** *(A2-12, A2-13, reopens M2.2)*
+- [x] **M5.7 ⭐ Require wallet ownership and separate reviewers** *(A2-12, A2-13, reopens M2.2)*
   - **Steps:** 1. Return 403 for unlinked users. 2. Add a "Link wallet" step to the interface using the existing endpoints. 3. Stop admins approving their own requests. 4. Test that `/reject` needs an admin.
   - **Files:** `creditRequest.routes.js`, `frontend/src/App.jsx`, a new link-wallet hook, `backend/test/`
   - **Done when:** a user can only submit for a wallet they proved they own
@@ -249,51 +250,53 @@ Added 2026-12-30 from [AUDIT_REPORT_2.md](./AUDIT_REPORT_2.md) and [ML_CHECK_DES
   - **Test:** database error returns 5xx; placeholder secret is rejected
   - **Effort:** S. **Depends on:** nothing. **Who:** AI can help
 
-- [ ] **M5.10 Finish the indexer** *(A2-14, A2-15, A2-16, reopens M4.2)*
+- [x] **M5.10 Finish the indexer** *(A2-14, A2-15, A2-16, reopens M4.2)*
   - **Steps:** 1. Add `START_BLOCK`. 2. Stay a set number of blocks behind on public networks. 3. Re-read recent blocks and replace changed events. 4. Filter queries by contract address. 5. Add a rate limit and short cache.
   - **Files:** `backend/src/services/chainSync.js`, `backend/src/routes/events.routes.js`, `backend/src/config/env.js`, `backend/index.js`
   - **Done when:** a simulated reorganisation leaves the correct events only
   - **Test:** replaced block, chain reset, and events from an old contract
   - **Effort:** M. **Depends on:** nothing; required before any Sepolia demo. **Who:** Write myself (steps 2 and 3); AI can help with the rest
 
-- [ ] **M5.11 ⭐ Correct misleading text and out-of-date documents** *(A2-23, A2-26, A2-28, audit section 8)*
+- [x] **M5.11 ⭐ Correct misleading text and out-of-date documents** *(A2-23, A2-26, A2-28, audit section 8)*
   - **Steps:** 1. Fix interface claims, the debt label and the small problems in A2-28. 2. Update `README.md`, `ARCHITECTURE.md` and `DEPLOYMENT.md`. 3. Add a "historical" note to the first audit, project analysis, PRD and TRD. 4. Name all contributors in the README.
   - **Files:** pages listed in A2-26, `docs/`, `README.md`
   - **Done when:** every claim matches the code
   - **Test:** a component test for the debt label; read the rest by hand
   - **Effort:** S. **Depends on:** nothing. **Who:** AI can help
 
-- [ ] **M5.12 Decide and close the contract design gaps** *(A2-17, A2-18, A2-19, A2-27)*
+- [x] **M5.12 Decide and close the contract design gaps** *(A2-17, A2-18, A2-19, A2-27)*
   - **Steps:** 1. Decide whether net emitters may transfer credits, and write down why. 2. Hide listings the seller cannot cover. 3. Require a separate backend wallet outside local chains. 4. Consider `Pausable`. 5. Remove `settleTransfer` and `retireCredits`.
   - **Files:** both contracts, `scripts/deploy.js`, `useMarketplace.js`, `test/`
   - **Done when:** each gap is fixed or documented as an accepted limit
   - **Test:** one test per chosen behaviour, plus a malicious receiver test for reentrancy
   - **Effort:** M. **Depends on:** M5.2. **Who:** Write myself
+  - **Progress:** Decisions and accepted limits are in [ARCHITECTURE.md](./ARCHITECTURE.md), section 2.
 
 ## Milestone 6: Structured report
 
-- [ ] **M6.1 ⭐ Versioned emission factors and server calculation** *(A2-07, A2-24, design 3.2 and 3.3)*
+- [x] **M6.1 ⭐ Versioned emission factors and server calculation** *(A2-07, A2-24, design 3.2 and 3.3)*
   - **Steps:** 1. Read the newest official grid factor and cite it. 2. Create the factor file. 3. Write `calculateReport(activities, factors)` with integer arithmetic. 4. Round debt up and credits down. 5. Add `GET /api/factors/current`.
   - **Files:** `backend/src/factors/` (new), `backend/src/services/reportCalculator.js` (new)
   - **Done when:** every factor has a value, unit, source and year
   - **Test:** hand-calculated examples, zero, not reported, decimals and very large values
   - **Effort:** S. **Depends on:** nothing. **Who:** Write myself
+  - **Progress:** The grid factor is 0.716 kg/kWh (CEA version 19, 2022-23). CEA has published newer versions, but their files could not be opened. Add a new factor set when you have read one; never edit the published one.
 
-- [ ] **M6.2 ⭐ Store reports in `CreditRequest` version 2** *(A2-07, A2-08, design 3.1 and 3.5)*
+- [x] **M6.2 ⭐ Store reports in `CreditRequest` version 2** *(A2-07, A2-08, design 3.1 and 3.5)*
   - **Steps:** 1. Add the schema fields. 2. Validate request bodies with `zod`. 3. Ignore amounts sent by the browser. 4. Keep old requests readable. 5. Refuse new requests in the old shape.
   - **Files:** `backend/src/models/CreditRequest.js`, `creditRequest.routes.js`, `backend/test/`
   - **Done when:** one submission creates one report holding both amounts
   - **Test:** a false amount is ignored; an old document still loads; invalid periods return 400
   - **Effort:** M. **Depends on:** M5.7, M6.1. **Who:** Write myself (schema and validation rules); AI can help with route code
 
-- [ ] **M6.3 ⭐ Approve debt and credit as one decision** *(A2-08, A2-29, design 3.4)*
+- [x] **M6.3 ⭐ Approve debt and credit as one decision** *(A2-08, A2-29, design 3.4)*
   - **Steps:** 1. Process DEBT, then CREDIT, each with its own hash. 2. Extend recovery to finish the second step. 3. Send a neutral report ID as the on-chain reason.
   - **Files:** `backend/src/services/approvalService.js`, `backend/signer.js`
   - **Done when:** no failure leaves credit issued without debt
   - **Test:** stop between the two steps, restart, and expect one of each
   - **Effort:** M. **Depends on:** M5.4, M6.2. **Who:** Write myself
 
-- [ ] **M6.4 ⭐ New report form** *(design 3.1)*
+- [x] **M6.4 ⭐ New report form** *(design 3.1)*
   - **Steps:** 1. Extract the calculator form from `MarketplacePage.jsx`. 2. Add facility, period, solar capacity and evidence reference. 3. Let users choose "not reported". 4. Show a preview marked as an estimate.
   - **Files:** `frontend/src/components/ActivityReportForm.jsx` (new), `MarketplacePage.jsx`, `useCarbonAward.js`, `MyRequestsPanel.jsx`
   - **Done when:** the page sends raw values once, and shows the server's result
@@ -302,21 +305,21 @@ Added 2026-12-30 from [AUDIT_REPORT_2.md](./AUDIT_REPORT_2.md) and [ML_CHECK_DES
 
 ## Milestone 7: Rules
 
-- [ ] **M7.1 ⭐ Rules that need one report** *(design 5: R1, R2, R3, R10, R12)*
+- [x] **M7.1 ⭐ Rules that need one report** *(design 5: R1, R2, R3, R10, R12)*
   - **Steps:** 1. Write `checkReport(report, history, config)` as a pure function. 2. Return the level, reasons and skipped rules. 3. Keep thresholds in one versioned file.
   - **Files:** `backend/src/services/reportCheck/` (new)
   - **Done when:** each reason shows the numbers behind it
   - **Test:** for each rule, one case just below, at and just above the limit
   - **Effort:** S. **Depends on:** M6.1. **Who:** Write myself
 
-- [ ] **M7.2 ⭐ Rules that need history** *(design 5: R4 to R9, R11, R13, R14)*
+- [x] **M7.2 ⭐ Rules that need history** *(design 5: R4 to R9, R11, R13, R14)*
   - **Steps:** 1. Load the facility's earlier reports. 2. Compare values per day. 3. Report clearly when history is too short.
   - **Files:** `backend/src/services/reportCheck/`, an index on `CreditRequest`
   - **Done when:** halved, missing, copied and 1,000-times-wrong values are flagged
   - **Test:** boundary cases per rule; overlapping months; no history gives an information note, not silence
   - **Effort:** M. **Depends on:** M6.2, M7.1. **Who:** Write myself
 
-- [ ] **M7.3 ⭐ Run and store the check safely** *(design 5.4 and 7.3)*
+- [x] **M7.3 ⭐ Run and store the check safely** *(design 5.4 and 7.3)*
   - **Steps:** 1. Save the report first, then run the check. 2. Store each result with its version. 3. Turn any error or timeout into `NOT_CHECKED`.
   - **Files:** `creditRequest.routes.js`, `CreditRequest.js`
   - **Done when:** no failure can produce `LOW`
@@ -331,6 +334,7 @@ Added 2026-12-30 from [AUDIT_REPORT_2.md](./AUDIT_REPORT_2.md) and [ML_CHECK_DES
   - **Done when:** the script rebuilds the same table and prints rows kept and dropped, with reasons
   - **Test:** no duplicate facility and year; row counts match the notes
   - **Effort:** S. **Depends on:** nothing. **Who:** AI can help; check the output yourself
+  - **Progress:** the script and its tests are ready (`ml/prepare.py`). The EPA file has not been downloaded, so nothing has been run on real data.
 
 - [ ] **M8.2 Planted errors and rule baseline** *(design 6.3 to 6.5)*
   - **Steps:** 1. Split by year. 2. Write the error planter with fixed seeds. 3. Implement the fixed change, unit and copy rules. 4. Measure them on validation years only.
@@ -338,6 +342,7 @@ Added 2026-12-30 from [AUDIT_REPORT_2.md](./AUDIT_REPORT_2.md) and [ML_CHECK_DES
   - **Done when:** results exist per error type at 2%, 5%, 6% and 10% alert shares
   - **Test:** same seed gives the same result; no future value reaches an input
   - **Effort:** M. **Depends on:** M8.1. **Who:** Write myself
+  - **Progress:** the code is ready and tested on invented data (`ml/experiment.py`). It plants each error in every report instead of a random 5%, see [ml/README.md](../ml/README.md).
 
 - [ ] **M8.3 Ridge regression** *(design 6.2)*
   - **Steps:** 1. Fit on 2012 to 2018. 2. Calculate industry spreads from training years. 3. Choose the penalty and threshold on 2019 to 2021. 4. Write the shipping rule in the README **before** opening the test years.
@@ -345,6 +350,7 @@ Added 2026-12-30 from [AUDIT_REPORT_2.md](./AUDIT_REPORT_2.md) and [ML_CHECK_DES
   - **Done when:** you can calculate one prediction by hand and match the program
   - **Test:** that hand calculation as a unit test
   - **Effort:** S. **Depends on:** M8.2. **Who:** Write myself
+  - **Progress:** the code and the hand calculation test are ready. The shipping rule is written in `ml/README.md`.
 
 - [ ] **M8.4 Final comparison and decision** *(design 6.6 and 6.7)*
   - **Steps:** 1. Run the test years once. 2. Report every number in design 6.6. 3. Apply the shipping rule. 4. Write the decision, including a negative one.
@@ -352,17 +358,18 @@ Added 2026-12-30 from [AUDIT_REPORT_2.md](./AUDIT_REPORT_2.md) and [ML_CHECK_DES
   - **Done when:** the results state clearly whether the model or only the rules will be used
   - **Test:** one command reproduces the results table
   - **Effort:** M. **Depends on:** M8.3. **Who:** Write myself
+  - **Progress:** waits for M8.1.
 
 ## Milestone 9: Connect the check to approvals
 
-- [ ] **M9.1 ⭐ Show the check to admins** *(A2-21, A2-23, design 7.1)*
+- [x] **M9.1 ⭐ Show the check to admins** *(A2-21, A2-23, design 7.1)*
   - **Steps:** 1. Extract the queue from `AdminDashboard.jsx`. 2. Show raw values, level, reasons and version. 3. Add pages, oldest first. 4. Show the limits text.
   - **Files:** `frontend/src/components/ReportQueue.jsx` (new), `AdminDashboard.jsx`, `creditRequest.routes.js`
   - **Done when:** an admin can explain a flag without opening the database
   - **Test:** each level displays correctly, including `NOT_CHECKED`; the text never says "fraud"
   - **Effort:** M. **Depends on:** M7.3. **Who:** AI can help
 
-- [ ] **M9.2 ⭐ Record decisions and require reasons** *(design 7.2)*
+- [x] **M9.2 ⭐ Record decisions and require reasons** *(design 7.2)*
   - **Steps:** 1. Require a reason for HIGH, `NOT_CHECKED` and every rejection, on the server. 2. Run the check again at approval. 3. Return 409 if the level has risen.
   - **Files:** `approvalService.js`, `creditRequest.routes.js`, `CreditRequest.js`
   - **Done when:** every decision stores who, when, why and which check they saw
@@ -375,6 +382,7 @@ Added 2026-12-30 from [AUDIT_REPORT_2.md](./AUDIT_REPORT_2.md) and [ML_CHECK_DES
   - **Done when:** Python and Node agree to six decimal places
   - **Test:** compare about 50 exported examples; a missing file never gives `LOW`
   - **Effort:** S. **Depends on:** M8.4 with a positive result. **Who:** Write myself
+  - **Progress:** waits for a positive result in M8.4.
 
 - [ ] **M9.4 ⭐ Publish limits and a demo** *(design 9)*
   - **Steps:** 1. Add the limits to the README. 2. Prepare three sample reports: normal, halved, and wrong unit. 3. Record a short demo.
@@ -382,26 +390,27 @@ Added 2026-12-30 from [AUDIT_REPORT_2.md](./AUDIT_REPORT_2.md) and [ML_CHECK_DES
   - **Done when:** a visitor understands what the check can and cannot do in two minutes
   - **Test:** follow the demo from a fresh clone
   - **Effort:** S. **Depends on:** M9.2. **Who:** AI can help
+  - **Progress:** the README limits and three samples (`cd backend && npm run demo:check`) are done. The recording is open.
 
 ## Milestone 10: Future features
 
 Start these only after the ⭐ tasks. Reasons are in [ROADMAP.md](./ROADMAP.md).
 
-- [ ] **M10.1 Audit trail page** *(F1)*
+- [x] **M10.1 Audit trail page** *(F1)*
   - **Steps:** 1. Return report, checks, decision and hashes together. 2. Show them as a timeline. 3. Allow only the submitter and admins.
   - **Files:** `creditRequest.routes.js`, a new frontend page
   - **Done when:** one page explains why any token was issued
   - **Test:** another user receives 403
   - **Effort:** S. **Depends on:** M9.2. **Who:** AI can help
 
-- [ ] **M10.2 Random-sequence contract tests** *(F2)*
+- [x] **M10.2 Random-sequence contract tests** *(F2)*
   - **Steps:** 1. List rules that must always hold. 2. Run random actions with a printed seed. 3. Check the rules after each action.
   - **Files:** `test/invariants.test.js` (new)
   - **Done when:** reintroducing the A2-03 bug makes the test fail
   - **Test:** the task is itself a test
   - **Effort:** M. **Depends on:** M5.2. **Who:** Write myself
 
-- [ ] **M10.3 Evidence fingerprints** *(F3)*
+- [x] **M10.3 Evidence fingerprints** *(F3)*
   - **Steps:** 1. Calculate SHA-256 in the browser. 2. Send only the fingerprint. 3. Connect it to rule R5.
   - **Files:** `ActivityReportForm.jsx`, `CreditRequest.js`, `reportCheck/`
   - **Done when:** using the same file twice is flagged without storing the file
@@ -414,6 +423,7 @@ Start these only after the ⭐ tasks. Reasons are in [ROADMAP.md](./ROADMAP.md).
   - **Done when:** a recruiter can open a link and verify a transaction
   - **Test:** repeat the demo steps on the public site
   - **Effort:** M. **Depends on:** M5.1 to M5.10, M5.12. **Who:** AI can help
+  - **Progress:** needs your own keys and hosting account, and M5.1 first.
 
 - [ ] **M10.5 Credits labelled by year** *(F5)*
   - **Steps:** 1. Write a one-page design first. 2. Decide how token IDs, listings and offsets handle years. 3. Build only if the design stays simple.
@@ -421,3 +431,4 @@ Start these only after the ⭐ tasks. Reasons are in [ROADMAP.md](./ROADMAP.md).
   - **Done when:** a buyer can see which year a credit comes from
   - **Test:** credits from different years never mix
   - **Effort:** L. **Depends on:** M6.2, M10.2. **Who:** Write myself
+  - **Progress:** step 1 is done: [CREDIT_YEARS_DESIGN.md](./CREDIT_YEARS_DESIGN.md). It recommends not building this now, because the design is not simple.

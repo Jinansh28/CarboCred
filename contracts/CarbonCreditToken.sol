@@ -4,6 +4,7 @@ pragma solidity ^0.8.24;
 import "@openzeppelin/contracts/token/ERC1155/ERC1155.sol";
 import "@openzeppelin/contracts/access/AccessControl.sol";
 import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import "@openzeppelin/contracts/utils/Pausable.sol";
 
 /**
  * @title CarbonCreditToken
@@ -25,11 +26,11 @@ import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
  *   Solar Credits, ID 3 = 2025 Reforestation Credits) allowing granular markets.
  *
  * Access roles:
- *   DEFAULT_ADMIN_ROLE  – can grant/revoke all other roles
- *   BACKEND_ROLE        – trusted backend; can mint/burn either token type
- *   MARKETPLACE_ROLE    – CarbonMarketplace contract; calls settleTransfer()
+ *   DEFAULT_ADMIN_ROLE  – can grant/revoke all other roles, and pause every token movement
+ *   BACKEND_ROLE        – trusted backend; can mint either token type and clear debt
+ *   MARKETPLACE_ROLE    – CarbonMarketplace contract; calls settleTransferWithAutoOffset()
  */
-contract CarbonCreditToken is ERC1155, AccessControl, ReentrancyGuard {
+contract CarbonCreditToken is ERC1155, AccessControl, ReentrancyGuard, Pausable {
 
     // ─── Token ID Constants ───────────────────────────────────────────────────
 
@@ -93,6 +94,20 @@ contract CarbonCreditToken is ERC1155, AccessControl, ReentrancyGuard {
         _grantRole(DEFAULT_ADMIN_ROLE, admin);
     }
 
+    // ─── Admin Functions ──────────────────────────────────────────────────────
+
+    /**
+     * @notice Emergency stop, for example if the backend key is stolen. Blocks minting, burning,
+     *         trading and transfers until unpause(). The admin can then revoke BACKEND_ROLE.
+     */
+    function pause() external onlyRole(DEFAULT_ADMIN_ROLE) {
+        _pause();
+    }
+
+    function unpause() external onlyRole(DEFAULT_ADMIN_ROLE) {
+        _unpause();
+    }
+
     // ─── Backend Functions ────────────────────────────────────────────────────
 
     /**
@@ -147,19 +162,6 @@ contract CarbonCreditToken is ERC1155, AccessControl, ReentrancyGuard {
     }
 
     /**
-     * @notice Burn credits from an entity — used when credits are consumed/retired.
-     * @param entity  Entity whose credits are burned.
-     * @param amount  Number of credits to retire.
-     */
-    function retireCredits(address entity, uint256 amount)
-        external
-        onlyRole(BACKEND_ROLE)
-    {
-        require(balanceOf(entity, CREDIT_TOKEN) >= amount, "CCT: insufficient credits");
-        _burn(entity, CREDIT_TOKEN, amount);
-    }
-
-    /**
      * @notice Allows any entity to retire (burn) their own CREDIT_TOKEN.
      *         If the caller also holds DEBT_TOKEN, up to `amount` of debt is
      *         automatically burned as well.
@@ -186,44 +188,6 @@ contract CarbonCreditToken is ERC1155, AccessControl, ReentrancyGuard {
     }
 
     // ─── Marketplace Function ─────────────────────────────────────────────────
-
-    /**
-     * @notice Transfer CREDIT_TOKEN from seller to buyer after a verified trade.
-     *         Called exclusively by the CarbonMarketplace contract.
-     *
-     * NOTE: This uses the internal _safeTransferFrom (no ERC-1155 approval needed
-     * since the marketplace holds MARKETPLACE_ROLE). This is safer than relying on
-     * setApprovalForAll as it limits the marketplace's on-chain power to only
-     * verified role-gated calls.
-     *
-     * @param seller  Credit seller.
-     * @param buyer   Credit buyer.
-     * @param amount  Amount of CREDIT_TOKEN to transfer.
-     */
-    function settleTransfer(
-        address seller,
-        address buyer,
-        uint256 amount
-    ) external nonReentrant onlyRole(MARKETPLACE_ROLE) {
-        require(seller != address(0), "CCT: zero seller");
-        require(buyer  != address(0), "CCT: zero buyer");
-        require(amount > 0,           "CCT: zero amount");
-        require(
-            balanceOf(seller, CREDIT_TOKEN) >= amount,
-            "CCT: seller insufficient credits"
-        );
-
-        // Internal transfer — bypasses approval check, gated by MARKETPLACE_ROLE
-        _safeTransferFrom(seller, buyer, CREDIT_TOKEN, amount, "");
-
-        emit BalanceUpdated(
-            seller,
-            buyer,
-            amount,
-            balanceOf(seller, CREDIT_TOKEN),
-            balanceOf(buyer, CREDIT_TOKEN)
-        );
-    }
 
     /**
      * @notice Transfer CREDIT_TOKEN from seller to buyer, retiring any portion
@@ -312,25 +276,35 @@ contract CarbonCreditToken is ERC1155, AccessControl, ReentrancyGuard {
     // ─── ERC-1155 Overrides ───────────────────────────────────────────────────
 
     /**
-     * @dev Block transfers of DEBT_TOKEN — emission liabilities are soulbound.
-     *      Only minting (from == 0) and burning (to == 0) are allowed for ID 1.
+     * @dev Every mint, burn and transfer passes through here.
+     *      - Nothing moves while paused.
+     *      - DEBT_TOKEN is soulbound: it can be minted and burned, but never transferred.
+     *      - A transfer of CREDIT_TOKEN must leave the sender with enough credits to cover its debt.
+     *        Otherwise a net emitter could send credits to a second wallet and sell them there.
+     *
+     *      Known limit: this works per wallet. It cannot tell that two wallets belong to one business.
      */
     function _update(
         address from,
         address to,
         uint256[] memory ids,
         uint256[] memory values
-    ) internal virtual override {
-        for (uint256 i = 0; i < ids.length; i++) {
-            if (ids[i] == DEBT_TOKEN) {
-                // Allow minting (from == 0) and burning (to == 0), block transfers
-                require(
-                    from == address(0) || to == address(0),
-                    "CCT: DEBT_TOKEN is soulbound and non-transferable"
-                );
+    ) internal virtual override whenNotPaused {
+        bool isTransfer = from != address(0) && to != address(0);
+        if (isTransfer) {
+            for (uint256 i = 0; i < ids.length; i++) {
+                require(ids[i] != DEBT_TOKEN, "CCT: DEBT_TOKEN is soulbound and non-transferable");
             }
         }
+
         super._update(from, to, ids, values);
+
+        if (isTransfer) {
+            require(
+                balanceOf(from, CREDIT_TOKEN) >= balanceOf(from, DEBT_TOKEN),
+                "CCT: credits are needed to cover debt"
+            );
+        }
     }
 
     /// @dev Required override — AccessControl + ERC1155 both implement supportsInterface

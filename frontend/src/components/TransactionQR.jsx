@@ -50,7 +50,7 @@ export function TransactionQR({ txHash }) {
             </div>
 
             <p className="txqr-desc">
-                Scan this QR code using the CarboCred verification portal to trustlessly validate this transaction on-chain.
+                Scan this code to open the verification page, which reads this transaction from the blockchain.
             </p>
 
             <div className="txqr-actions">

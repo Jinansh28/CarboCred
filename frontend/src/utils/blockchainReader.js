@@ -1,7 +1,7 @@
 /**
  * utils/blockchainReader.js
  *
- * Read-only, trustless blockchain data layer.
+ * Reads data directly from the blockchain.
  * Uses viem (already in project) — NO signer, NO writes, NO database.
  *
  */

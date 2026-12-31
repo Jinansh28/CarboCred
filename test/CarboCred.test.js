@@ -65,10 +65,10 @@ describe("CarboCred Ecosystem (ERC-1155)", function () {
             ).to.be.reverted;
         });
 
-        it("should NOT allow non-MARKETPLACE_ROLE to call settleTransfer", async function () {
+        it("should NOT allow non-MARKETPLACE_ROLE to call settleTransferWithAutoOffset", async function () {
             await creditToken.connect(backend).awardCredits(seller.address, 100n, "test");
             await expect(
-                creditToken.connect(attacker).settleTransfer(seller.address, buyer.address, 50n)
+                creditToken.connect(attacker).settleTransferWithAutoOffset(seller.address, buyer.address, 50n)
             ).to.be.reverted;
         });
 
@@ -197,6 +197,59 @@ describe("CarboCred Ecosystem (ERC-1155)", function () {
         });
     });
 
+    describe("Transfers and pausing", function () {
+        beforeEach(async function () {
+            await creditToken.connect(backend).awardCredits(seller.address, 100n, "solar");
+        });
+
+        const send = (amount) => creditToken.connect(seller)
+            .safeTransferFrom(seller.address, attacker.address, CREDIT_TOKEN, amount, "0x");
+
+        it("lets an account without debt transfer its credits", async function () {
+            await send(100n);
+            expect(await creditToken.balanceOf(attacker.address, CREDIT_TOKEN)).to.equal(100n);
+        });
+
+        it("a net emitter cannot move credits to a clean wallet to sell them there", async function () {
+            await creditToken.connect(backend).recordDebt(seller.address, 500n, "factory");
+            await expect(send(1n)).to.be.revertedWith("CCT: credits are needed to cover debt");
+        });
+
+        it("only the surplus above the debt can be transferred, also in a batch", async function () {
+            await creditToken.connect(backend).recordDebt(seller.address, 60n, "factory");
+            await expect(
+                creditToken.connect(seller).safeBatchTransferFrom(
+                    seller.address, attacker.address, [CREDIT_TOKEN, CREDIT_TOKEN], [20n, 21n], "0x"
+                )
+            ).to.be.revertedWith("CCT: credits are needed to cover debt");
+            await send(40n);
+            expect(await creditToken.netCredits(seller.address)).to.equal(0n);
+        });
+
+        it("a net emitter can still retire its credits", async function () {
+            await creditToken.connect(backend).recordDebt(seller.address, 500n, "factory");
+            await creditToken.connect(seller).retireOwnCredits(100n);
+            expect(await creditToken.netCredits(seller.address)).to.equal(-400n);
+        });
+
+        it("only the admin can pause, and nothing is minted, sold or moved while paused", async function () {
+            await marketplace.connect(seller).listCredits(50n, 1n);
+            await expect(creditToken.connect(backend).pause()).to.be.reverted;
+            await creditToken.connect(admin).pause();
+
+            await expect(creditToken.connect(backend).awardCredits(attacker.address, 1n, "x"))
+                .to.be.revertedWithCustomError(creditToken, "EnforcedPause");
+            await expect(creditToken.connect(backend).recordDebt(attacker.address, 1n, "x"))
+                .to.be.revertedWithCustomError(creditToken, "EnforcedPause");
+            await expect(send(1n)).to.be.revertedWithCustomError(creditToken, "EnforcedPause");
+            await expect(marketplace.connect(buyer).purchaseListing(0n, { value: 50n })).to.be.reverted;
+
+            await creditToken.connect(admin).unpause();
+            await marketplace.connect(buyer).purchaseListing(0n, { value: 50n });
+            expect(await creditToken.balanceOf(buyer.address, CREDIT_TOKEN)).to.equal(50n);
+        });
+    });
+
     // ══════════════════════════════════════════════════════════════════════════
     //  CarbonMarketplace
     // ══════════════════════════════════════════════════════════════════════════
@@ -245,6 +298,63 @@ describe("CarboCred Ecosystem (ERC-1155)", function () {
             await expect(
                 marketplace.connect(seller).listCredits(10n, PRICE_PER_CREDIT)
             ).to.be.revertedWith("Marketplace: insufficient available net credits (check locked listings)");
+        });
+
+        for (const [name, amount] of [
+            ["2^255", 2n ** 255n],
+            ["2^255 + 1000", 2n ** 255n + 1000n],
+            ["2^256 - 1", 2n ** 256n - 1n],
+        ]) {
+            it(`cannot list ${name} credits, which would turn negative as an int256`, async function () {
+                await expect(
+                    marketplace.connect(seller).listCredits(amount, 1n)
+                ).to.be.revertedWith("Marketplace: insufficient available net credits (check locked listings)");
+            });
+        }
+
+        it("net emitter cannot use an oversized listing to sell credits it owes", async function () {
+            await creditToken.connect(backend).recordDebt(seller.address, 500n, "factory");
+            await expect(
+                marketplace.connect(seller).listCredits(2n ** 255n + 1000n, 1n)
+            ).to.be.revertedWith("Marketplace: insufficient available net credits (check locked listings)");
+            await expect(
+                marketplace.connect(buyer).purchasePartial(0n, 100n, { value: 100n })
+            ).to.be.revertedWith("Marketplace: listing not found");
+        });
+
+        // ── Reentrancy ────────────────────────────────────────────────────────────
+
+        async function deployTrader() {
+            const Trader = await ethers.getContractFactory("ReentrantTrader");
+            const trader = await Trader.deploy(await marketplace.getAddress());
+            await trader.waitForDeployment();
+            return trader;
+        }
+
+        it("a seller cannot cancel its listing while it is being paid", async function () {
+            const trader = await deployTrader();
+            await creditToken.connect(backend).awardCredits(await trader.getAddress(), 100n, "solar");
+            await trader.list(100n, 1n);
+            await trader.setAttack(marketplace.interface.encodeFunctionData("cancelListing", [0n]));
+
+            await marketplace.connect(buyer).purchasePartial(0n, 40n, { value: 40n });
+
+            expect(await trader.attempted()).to.equal(true);
+            expect(await trader.succeeded()).to.equal(false);
+            expect((await marketplace.getListing(0n)).status).to.equal(0n);
+            expect(await marketplace.lockedCredits(await trader.getAddress())).to.equal(60n);
+        });
+
+        it("a buyer cannot list credits while still receiving them", async function () {
+            const trader = await deployTrader();
+            await marketplace.connect(seller).listCredits(100n, 1n);
+            await trader.setAttack(marketplace.interface.encodeFunctionData("listCredits", [40n, 1n]));
+
+            await trader.buy(0n, 40n, { value: 40n });
+
+            expect(await trader.attempted()).to.equal(true);
+            expect(await trader.succeeded()).to.equal(false);
+            expect(await marketplace.nextListingId()).to.equal(1n);
         });
 
         it("should revert listing with zero amount", async function () {

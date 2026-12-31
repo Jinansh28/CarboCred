@@ -34,7 +34,7 @@ vi.mock('wagmi', () => ({
     useAccount: () => ({ address: undefined, isConnected: false }),
     useConnect: () => ({ connect: vi.fn(), error: null }),
     useDisconnect: () => ({ disconnect: vi.fn() }),
-    useChainId: () => 31337,
+    useSignMessage: () => ({ signMessageAsync: vi.fn() }),
     useSwitchChain: () => ({ switchChain: vi.fn() }),
     useConnectors: () => ([]),
 }));
@@ -302,7 +302,7 @@ describe('VerifyTransaction, PublicDashboard link, and public /verify route', ()
 
         render(<App />);
 
-        expect(await screen.findByText('Public Verification Node')).toBeInTheDocument();
+        expect(await screen.findByText('Verify a transaction')).toBeInTheDocument();
         expect(screen.queryByText('Welcome back')).not.toBeInTheDocument();
 
         await waitFor(() => {

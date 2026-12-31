@@ -50,7 +50,7 @@ export default function PublicDashboard() {
                     <div>
                         <h1 className="pd-title">CarboCred — Public Emissions Dashboard</h1>
                         <p className="pd-subtitle">
-                            Trustless · Read-only · All data sourced directly from the blockchain
+                            Read-only. Balances are added up from public blockchain events.
                         </p>
                     </div>
                 </div>
@@ -88,7 +88,7 @@ export default function PublicDashboard() {
                         animate={{ opacity: 1, height: 'auto' }}
                         className="pd-error-banner"
                     >
-                        <strong>⚠️ RPC Error</strong> — {error}
+                        <strong>The data could not be loaded.</strong> {error}
                         <button className="pd-btn pd-btn--sm pd-btn--outline" onClick={refresh}>Retry</button>
                     </motion.div>
                 )}
@@ -104,7 +104,7 @@ export default function PublicDashboard() {
                     <div className="pd-section-header">
                         <h2 className="pd-section-title">Participating Firms</h2>
                         <span className="pd-pill">
-                            {loading ? '…' : firms.length} addresses indexed
+                            {loading ? '…' : firms.length < (globalStats?.firmCount ?? 0) ? `First ${firms.length} of ${globalStats.firmCount}` : firms.length} addresses
                         </span>
                     </div>
                     <FirmTable firms={firms} loading={loading} />
@@ -112,7 +112,7 @@ export default function PublicDashboard() {
             </main>
 
             <footer className="pd-footer">
-                <span>CarboCred · Fully on-chain · No database · Open source</span>
+                <span>CarboCred. Events are copied from the blockchain into a database, so new ones can take a moment to appear.</span>
             </footer>
         </motion.div>
     )

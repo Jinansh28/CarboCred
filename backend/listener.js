@@ -24,6 +24,7 @@ export function startListeners(onEvent, options = {}) {
         rpcUrl: process.env.RPC_URL,
         tokenAddress: process.env.CARBON_CREDIT_TOKEN_ADDRESS,
         marketplaceAddress: process.env.MARKETPLACE_ADDRESS,
+        startBlock: Number(process.env.START_BLOCK) || 0,
         onEvent,
         ...options,
     });

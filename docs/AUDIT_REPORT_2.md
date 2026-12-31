@@ -1,5 +1,7 @@
 # CarboCred: Second Audit Report
 
+> **Update, 2026-12-31:** this report describes commit `725b068`. Most findings have been fixed since. [TASKS.md](./TASKS.md) shows which, and A2-01 (exposed credentials) is still open.
+
 Audited commit: `725b068` on `main`. Date: 2026-12-30. No source code, tests, dependencies or configuration were changed.
 
 **Status words**

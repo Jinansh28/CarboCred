@@ -69,8 +69,8 @@ export default function SignupPage({ onSwitchToLogin }) {
 
                 <form onSubmit={handleSubmit} style={s.form}>
                     <div style={s.field}>
-                        <label style={s.label}>Email address</label>
-                        <input
+                        <label style={s.label} htmlFor="signup-email">Email address</label>
+                        <input id="signup-email"
                             style={s.input} type="email" required autoFocus
                             placeholder="you@example.com"
                             value={email} onChange={e => setEmail(e.target.value)}
@@ -78,8 +78,8 @@ export default function SignupPage({ onSwitchToLogin }) {
                         />
                     </div>
                     <div style={s.field}>
-                        <label style={s.label}>Password</label>
-                        <input
+                        <label style={s.label} htmlFor="signup-password">Password</label>
+                        <input id="signup-password"
                             style={s.input} type="password" required
                             placeholder="At least 6 characters"
                             value={password} onChange={e => setPassword(e.target.value)}
@@ -87,8 +87,8 @@ export default function SignupPage({ onSwitchToLogin }) {
                         />
                     </div>
                     <div style={s.field}>
-                        <label style={s.label}>Confirm Password</label>
-                        <input
+                        <label style={s.label} htmlFor="signup-confirm">Confirm Password</label>
+                        <input id="signup-confirm"
                             style={s.input} type="password" required
                             placeholder="Repeat password"
                             value={confirm} onChange={e => setConfirm(e.target.value)}

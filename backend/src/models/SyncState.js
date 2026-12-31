@@ -22,6 +22,11 @@ const SyncStateSchema = new mongoose.Schema(
             type: Number,
             default: -1,
         },
+        // Tells a restarted local chain apart from the one that was read before
+        lastSyncedHash: {
+            type: String,
+            default: null,
+        },
     },
     { timestamps: true }
 );

@@ -29,6 +29,12 @@ export const CARBON_MARKETPLACE_EVENTS_ABI = [
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 const DEFAULT_CHUNK_SIZE = 2000;
+const LOCAL_CHAIN_IDS = new Set([1337, 31337]);
+
+// A public network can still replace its newest blocks (a "reorganisation"). The saved position
+// therefore stays this many blocks behind, and everything after it is read again on every sync.
+// A local Hardhat chain never does this, so its position is always the newest block.
+const PUBLIC_CONFIRMATIONS = 12;
 const DEFAULT_SYNC_INTERVAL_MS = 15_000;
 const DEFAULT_BASE_RECONNECT_MS = 1_000;
 const DEFAULT_MAX_RECONNECT_MS = 30_000;
@@ -294,6 +300,25 @@ export async function persistEventsIdempotently(
     return { total: sorted.length, inserted: insertedCount };
 }
 
+/** Deletes stored events that the chain no longer has in these blocks. */
+async function removeReplacedEvents(freshDocs, { chainId, addresses, from, to, ChainEventModel, log }) {
+    const describe = (doc) => `${doc.txHash}:${doc.logIndex}:${doc.blockNumber}:${JSON.stringify(doc.args)}`;
+    const fresh = new Set(freshDocs.map(describe));
+    const stored = await ChainEventModel.find({
+        chainId,
+        contractAddress: { $in: addresses },
+        blockNumber: { $gte: from, $lte: to },
+    }).lean();
+
+    const replaced = stored.filter((doc) => !fresh.has(describe(doc)));
+    if (!replaced.length) return;
+    log.warn({ chainId, from, to, count: replaced.length }, '[ChainSync] Removing events from replaced blocks');
+    await ChainEventModel.deleteMany({
+        chainId,
+        $or: replaced.map(({ txHash, logIndex }) => ({ txHash, logIndex })),
+    });
+}
+
 export async function syncMissedLogs({
     provider,
     tokenAddress,
@@ -302,8 +327,10 @@ export async function syncMissedLogs({
     ChainEventModel = ChainEvent,
     SyncStateModel = SyncState,
     chunkSize = DEFAULT_CHUNK_SIZE,
+    startBlock: firstBlock = 0,
     fromBlockOverride,
     chainIdOverride,
+    confirmations,
     log = logger,
 } = {}) {
     if (!provider || !tokenAddress) {
@@ -324,26 +351,34 @@ export async function syncMissedLogs({
         : Number((await provider.getNetwork()).chainId);
     const key = `${chainId}:${tokenAddress.toLowerCase()}`;
 
+    const isLocal = LOCAL_CHAIN_IDS.has(chainId);
+    const confirmedBlock = latestBlock - (confirmations ?? (isLocal ? 0 : PUBLIC_CONFIRMATIONS));
+
     const syncDoc = await SyncStateModel.findOne({ key });
     let lastSyncedBlock = syncDoc ? Number(syncDoc.lastSyncedBlock) : -1;
+    let lastSyncedHash = syncDoc?.lastSyncedHash ?? null;
 
     let startBlock;
     if (fromBlockOverride != null) {
         startBlock = Math.max(0, Number(fromBlockOverride));
     } else {
-        if (latestBlock < lastSyncedBlock) {
-            log.warn(
-                { chainId, lastSyncedBlock, latestBlock },
-                '[ChainSync] Chain height regressed (local reset detected); resetting watermark'
-            );
-            lastSyncedBlock = -1;
-            await SyncStateModel.findOneAndUpdate(
-                { key },
-                { $set: { key, chainId, lastSyncedBlock: -1 } },
-                { upsert: true, new: true }
-            );
+        if (latestBlock < lastSyncedBlock && !isLocal) {
+            // Public providers use several servers, and one of them can be a little behind.
+            log.warn({ chainId, lastSyncedBlock, latestBlock }, '[ChainSync] The provider is behind; will retry');
+            return { synced: 0, inserted: 0, skipped: true };
         }
-        startBlock = lastSyncedBlock + 1;
+        // Comparing the hash also notices a restarted local chain that is already longer again.
+        const savedBlock = latestBlock >= lastSyncedBlock && lastSyncedHash
+            ? await withRetry(() => provider.getBlock(lastSyncedBlock))
+            : null;
+        const hashChanged = Boolean(savedBlock?.hash && savedBlock.hash !== lastSyncedHash);
+        if (latestBlock < lastSyncedBlock || hashChanged) {
+            log.warn({ chainId, lastSyncedBlock, latestBlock }, '[ChainSync] This is a different chain history; reading it again');
+            if (isLocal) await ChainEventModel.deleteMany({ chainId });
+            lastSyncedBlock = -1;
+            lastSyncedHash = null;
+        }
+        startBlock = Math.max(lastSyncedBlock + 1, Number(firstBlock) || 0);
     }
 
     if (startBlock > latestBlock) {
@@ -356,8 +391,7 @@ export async function syncMissedLogs({
         };
     }
 
-    const addresses = [tokenAddress];
-    if (marketplaceAddress) addresses.push(marketplaceAddress);
+    const addresses = [tokenAddress, marketplaceAddress].filter(Boolean).map((address) => address.toLowerCase());
 
     const blockTimestampCache = new Map();
     let totalSynced = 0;
@@ -393,6 +427,7 @@ export async function syncMissedLogs({
             if (parsed) docs.push(parsed);
         }
 
+        await removeReplacedEvents(docs, { chainId, addresses, from, to, ChainEventModel, log });
         const { total, inserted } = await persistEventsIdempotently(docs, {
             ChainEventModel,
             onEvent,
@@ -400,13 +435,16 @@ export async function syncMissedLogs({
         totalSynced += total;
         totalInserted += inserted;
 
-        const nextWatermark = Math.max(lastSyncedBlock, to);
-        await SyncStateModel.findOneAndUpdate(
-            { key },
-            { $set: { key, chainId, lastSyncedBlock: nextWatermark } },
-            { upsert: true, new: true }
-        );
-        lastSyncedBlock = nextWatermark;
+        const nextPosition = Math.max(lastSyncedBlock, Math.min(to, confirmedBlock));
+        if (nextPosition !== lastSyncedBlock) {
+            lastSyncedBlock = nextPosition;
+            lastSyncedHash = (await withRetry(() => provider.getBlock(nextPosition)))?.hash ?? null;
+            await SyncStateModel.findOneAndUpdate(
+                { key },
+                { $set: { key, chainId, lastSyncedBlock, lastSyncedHash } },
+                { upsert: true, returnDocument: 'after' }
+            );
+        }
     }
 
     return {
@@ -437,6 +475,7 @@ export function createChainIndexer({
     baseReconnectMs = DEFAULT_BASE_RECONNECT_MS,
     maxReconnectMs = DEFAULT_MAX_RECONNECT_MS,
     chunkSize = DEFAULT_CHUNK_SIZE,
+    startBlock = 0,
     log = logger,
 } = {}) {
     if (!rpcUrl) {
@@ -473,6 +512,7 @@ export function createChainIndexer({
                     ChainEventModel,
                     SyncStateModel,
                     chunkSize,
+                    startBlock,
                     log,
                 });
                 reconnectAttempt = 0;

@@ -32,6 +32,8 @@ This is the current plan. The `P0` to `P4` sections below are the first phase, k
 | 5 | **M9: Connect to approvals** | Admins see reasons and record decisions | M |
 | 6 | **M10: Future features** | Only after the rest works | See below |
 
+**Status on 2026-12-31:** M6 and M7 are built. In M5 the exposed credentials are still open. M8 waits for the EPA file. In M9 the demo recording is open. Details are in [TASKS.md](./TASKS.md).
+
 M9 depends on M7, not M8. If time is short, skip M8.
 
 **Smallest set worth showing:** the ⭐ tasks in `TASKS.md`: credentials, contract fix, approval recovery, crash fix, safe purchases, wallet ownership, honest text, structured report, rules, and admin decisions.

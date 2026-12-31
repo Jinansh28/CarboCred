@@ -1,0 +1,40 @@
+{
+  "version": "in-2026.1",
+  "note": "Grams of CO2e per unit. Never edit a published set: add a new file, so old reports stay explainable.",
+  "factors": {
+    "gridElectricityKwh": {
+      "kind": "DEBT", "gramsPerUnit": 716, "unit": "kWh", "year": "FY 2022-23",
+      "source": "Central Electricity Authority, CO2 Baseline Database User Guide v19.0, Table S-2 (0.716 tCO2/MWh, including renewables)",
+      "url": "https://cea.nic.in/api/cdm-report-version/view-pdf/en/74"
+    },
+    "dieselLitres": {
+      "kind": "DEBT", "gramsPerUnit": 2698, "unit": "litre", "year": "2025",
+      "source": "US EPA GHG Emission Factors Hub 2025, Table 2 (10.21 kg CO2 per US gallon, rounded up)",
+      "url": "https://www.epa.gov/climateleadership/ghg-emission-factors-hub"
+    },
+    "vehicleKm": {
+      "kind": "DEBT", "gramsPerUnit": 185, "unit": "km", "year": "2025",
+      "source": "US EPA GHG Emission Factors Hub 2025, Table 10, passenger car (0.297 kg CO2 per mile, rounded up). US vehicles, not Indian ones",
+      "url": "https://www.epa.gov/climateleadership/ghg-emission-factors-hub"
+    },
+    "otherDirectCo2eKg": {
+      "kind": "DEBT", "gramsPerUnit": 1000, "unit": "kg CO2e", "year": "n/a",
+      "source": "Entered by the reporter, so no conversion is needed", "url": null
+    },
+    "solarKwh": {
+      "kind": "CREDIT", "gramsPerUnit": 716, "unit": "kWh", "year": "FY 2022-23",
+      "source": "Same as grid electricity: solar power is credited for the grid power it replaces",
+      "url": "https://cea.nic.in/api/cdm-report-version/view-pdf/en/74"
+    },
+    "recycledKg": {
+      "kind": "CREDIT", "gramsPerUnit": 500, "unit": "kg", "year": "2026",
+      "source": "Project assumption, not an official figure. Kept well below the US EPA average of about 3.1 kg CO2e per kg",
+      "url": "https://www.epa.gov/energy/greenhouse-gas-equivalencies-calculator-calculations-and-references"
+    },
+    "treesPlanted": {
+      "kind": "CREDIT", "gramsPerUnit": 20000, "unit": "tree", "year": "2026",
+      "source": "Project assumption for one year of growth, not an official figure. Kept below the US EPA average of 60 kg CO2 per urban tree per year",
+      "url": "https://www.epa.gov/energy/greenhouse-gas-equivalencies-calculator-calculations-and-references"
+    }
+  }
+}

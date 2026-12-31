@@ -1,5 +1,7 @@
 # CarboCred — Technical Requirements Document (TRD)
 
+> **Historical document.** This is the original technical plan. Many statements are no longer true. See [ARCHITECTURE.md](./ARCHITECTURE.md) for the current system and [AUDIT_REPORT_2.md](./AUDIT_REPORT_2.md) for the later audit.
+
 > **Document Status:** Current Architecture Baseline + Proposed Technical Target  
 > **Note:** Clear distinction is maintained throughout between **`[Current]`** (directly observed in the repository) and **`[Proposed]`** (recommended technical evolution).
 

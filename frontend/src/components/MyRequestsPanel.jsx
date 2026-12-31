@@ -1,20 +1,23 @@
 /**
  * components/MyRequestsPanel.jsx
- * Displays the authenticated user's submitted credit/debt validation requests
- * and their approval/on-chain status from GET /api/requests/mine.
+ * Displays the authenticated user's reports with their status and history
+ * from GET /api/requests/mine.
  */
 
 import { shortenAddr } from '../utils/formatters'
+import { STATUS_TEXT, describeAmounts, formatPeriod } from '../utils/reportText'
+import { RequestTrail } from './RequestTrail'
 
 const STATUS_STYLES = {
     PENDING: { color: '#eab308', bg: 'rgba(234, 179, 8, 0.14)', border: 'rgba(234, 179, 8, 0.3)' },
     PROCESSING: { color: 'var(--obs-blue)', bg: 'var(--obs-blue-dim)', border: 'rgba(59, 130, 246, 0.3)' },
+    NEEDS_CHECK: { color: 'var(--obs-blue)', bg: 'var(--obs-blue-dim)', border: 'rgba(59, 130, 246, 0.3)' },
     APPROVED: { color: 'var(--obs-green)', bg: 'var(--obs-green-dim)', border: 'rgba(16, 185, 129, 0.3)' },
     REJECTED: { color: 'var(--obs-red)', bg: 'var(--obs-red-dim)', border: 'rgba(248, 113, 113, 0.3)' },
     FAILED: { color: 'var(--obs-red)', bg: 'var(--obs-red-dim)', border: 'rgba(248, 113, 113, 0.3)' },
 }
 
-export function MyRequestsPanel({ requests = [], loading = false, error = null, onRefresh }) {
+export function MyRequestsPanel({ requests = [], loading = false, error = null, onRefresh, token }) {
     return (
         <div style={s.card}>
             <div style={s.header}>
@@ -40,36 +43,28 @@ export function MyRequestsPanel({ requests = [], loading = false, error = null, 
             {loading && requests.length === 0 ? (
                 <p style={s.muted}>Loading your requests…</p>
             ) : requests.length === 0 ? (
-                <p style={s.muted}>No credit or debt requests submitted yet.</p>
+                <p style={s.muted}>You have not sent a report yet.</p>
             ) : (
                 <ul style={s.list}>
                     {requests.map((req) => {
                         const statusStyle = STATUS_STYLES[req.status] ?? STATUS_STYLES.PENDING
-                        const isCredit = req.type === 'CREDIT'
                         return (
                             <li key={req._id ?? `${req.type}-${req.amount}-${req.createdAt}`} style={s.item}>
                                 <div style={s.itemTop}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                                        <span style={{
-                                            ...s.typePill,
-                                            color: isCredit ? 'var(--obs-green)' : 'var(--obs-red)',
-                                            background: isCredit ? 'var(--obs-green-dim)' : 'var(--obs-red-dim)',
-                                        }}>
-                                            {isCredit ? '🌱 CREDIT' : '🏭 DEBT'}
-                                        </span>
-                                        <strong style={s.amount}>{req.amount?.toLocaleString?.() ?? req.amount} credits</strong>
-                                    </div>
+                                    <strong style={s.amount}>{describeAmounts(req)}</strong>
                                     <span style={{
                                         ...s.statusBadge,
                                         color: statusStyle.color,
                                         background: statusStyle.bg,
                                         borderColor: statusStyle.border,
                                     }}>
-                                        {req.status}
+                                        {STATUS_TEXT[req.status] ?? req.status}
                                     </span>
                                 </div>
 
-                                {req.reason && <p style={s.reason}>{req.reason}</p>}
+                                <p style={s.reason}>
+                                    {req.report ? `${req.report.facilityName}, ${formatPeriod(req.report)}` : req.reason}
+                                </p>
 
                                 {req.txHash && (
                                     <p style={s.meta}>
@@ -80,6 +75,7 @@ export function MyRequestsPanel({ requests = [], loading = false, error = null, 
                                 {req.rejectionReason && (
                                     <p style={s.rejection}>Reason: {req.rejectionReason}</p>
                                 )}
+                                {token && <RequestTrail requestId={req._id} token={token} />}
                             </li>
                         )
                     })}
@@ -152,12 +148,6 @@ const s = {
         justifyContent: 'space-between',
         gap: '0.5rem',
         flexWrap: 'wrap',
-    },
-    typePill: {
-        fontSize: '0.68rem',
-        fontWeight: 700,
-        padding: '0.12rem 0.5rem',
-        borderRadius: '9999px',
     },
     amount: {
         fontSize: '0.88rem',

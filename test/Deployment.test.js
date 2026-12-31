@@ -3,6 +3,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import pkg from "hardhat";
+import { resolveBackendWallet } from "../scripts/deploy.js";
 
 const { ethers } = pkg;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -61,6 +62,17 @@ describe("CarboCred Deployment & Role Setup (ESM)", function () {
         expect(await creditToken.balanceOf(buyer.address, 0n)).to.equal(50n);
         expect(await creditToken.balanceOf(buyer.address, 1n)).to.equal(0n);
         expect(await creditToken.netCredits(buyer.address)).to.equal(50n);
+    });
+
+    it("requires a separate backend wallet on public networks, but not locally", async function () {
+        const [deployer, other] = (await ethers.getSigners()).map((s) => s.address);
+        const sepolia = { chainId: 11155111n, deployer };
+
+        expect(() => resolveBackendWallet(sepolia)).to.throw(/other than the deployer/);
+        expect(() => resolveBackendWallet({ ...sepolia, configured: deployer.toLowerCase() })).to.throw(/other than the deployer/);
+        expect(() => resolveBackendWallet({ ...sepolia, configured: "0xdead" })).to.throw(/not a valid address/);
+        expect(resolveBackendWallet({ ...sepolia, configured: other })).to.equal(other);
+        expect(resolveBackendWallet({ chainId: 31337n, deployer })).to.equal(deployer);
     });
 
     it("supports scripts/getAddresses.js deployment pattern with deployer as backend wallet", async function () {

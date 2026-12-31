@@ -34,8 +34,8 @@ export function BusinessOnboardingModal({ isOpen, onSubmit, loading, error }) {
 
         <form onSubmit={handleSubmit} className="form">
           <div className="form-field">
-            <label>Business Name</label>
-            <input
+            <label htmlFor="business-name">Business Name</label>
+            <input id="business-name"
               type="text"
               required
               autoFocus

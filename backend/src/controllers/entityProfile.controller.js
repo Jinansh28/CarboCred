@@ -111,7 +111,7 @@ export const upsertProfile = async (req, res, next) => {
         const profile = await EntityProfile.findOneAndUpdate(
             { accountId: normalizedAccountId },
             { businessName: trimmedName },
-            { new: true, upsert: true, runValidators: true }
+            { returnDocument: 'after', upsert: true, runValidators: true }
         );
 
         res.json({ success: true, profile });

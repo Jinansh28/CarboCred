@@ -86,7 +86,7 @@ export default function BusinessAnalytics() {
             >
                 {[
                     { icon: '🌱', title: 'What are Carbon Credits?', text: 'Each credit represents 1 kg of CO₂ equivalent that your organisation has demonstrably reduced or removed from the atmosphere — for example through renewable energy use, reforestation, or efficiency upgrades. Credits are minted as ERC-1155 tokens (Token ID 0) after admin verification.' },
-                    { icon: '🏭', title: 'What is Carbon Debt?', text: 'Debt units represent verified carbon emissions your entity has reported — industrial processes, transport, energy consumption, etc. Debt is minted as ERC-1155 Token ID 1. To reach net-zero, you must retire enough credits to offset your outstanding debt balance.' },
+                    { icon: '🏭', title: 'What is Carbon Debt?', text: 'Debt units are the emissions you reported and an admin approved, such as electricity, diesel and travel. 1 unit is 1 kg CO₂e. Debt is ERC-1155 token ID 1 and cannot be sent to anyone. Buying credits offsets it automatically.' },
                     { icon: '⚖️', title: 'Understanding Net Position', text: 'Your Net Position = Credits − Debt. A <strong style="color: var(--obs-green)">positive (green) net</strong> means you\'ve reduced more than you\'ve emitted. A <strong style="color: var(--obs-red)">negative (red) net</strong> means you\'re a net emitter and can purchase credits to offset.' },
                     { icon: '📈', title: 'Reading Your Trend Chart', text: 'The trend chart tracks cumulative credit and debt balances over time, derived from on-chain transfer events. Credits can increase through awards, purchases, or incoming transfers. The net line shows credits minus outstanding debt.' }
                 ].map((item, idx) => (
@@ -151,8 +151,8 @@ export default function BusinessAnalytics() {
                 <div style={s.ctaLeft}>
                     <h2 style={s.ctaTitle}>Ready to offset your carbon footprint?</h2>
                     <p style={s.ctaSub}>
-                        Browse verified carbon credits on the marketplace and retire them against your debt position.
-                        Every purchase directly funds real-world emission reduction projects.
+                        Buy credits on the marketplace. They are used against your debt automatically.
+                        Your payment goes straight to the seller.
                     </p>
                 </div>
                 <div style={s.ctaRight}>

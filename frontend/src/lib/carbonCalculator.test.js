@@ -1,23 +1,28 @@
-import { expect, it } from 'vitest'
-import { calculateCredits } from './carbonCalculator'
+import { describe, expect, it } from 'vitest'
+import { nonNegativeAmount, previewReport } from './carbonCalculator'
+import factorSet from '../../../backend/src/factors/in-2026.1.json'
 
-const zero = { emissions: 0, reductions: 0, net: 0, credits: 0 }
-
-it('defaults omitted activities to zero', () => {
-    expect(calculateCredits()).toEqual(zero)
-})
-
-it.each([0, '', '  ', 'invalid', -4, NaN, Infinity, -Infinity, true])(
-    'ignores invalid or zero activity %s', value => {
-        expect(calculateCredits({
-            energyKwh: value, carbonEmittedKg: value, vehicleKm: value,
-            recycleKg: value, treesPlanted: value, cleanEnergyKwh: value,
-        })).toEqual(zero)
+// Same examples as backend/test/reportCheck.test.js. If the two calculators drift apart, one test fails.
+describe('previewReport', () => {
+    it.each([
+        [{ gridElectricityKwh: '100', dieselLitres: '10' }, { debtKg: 99, creditKg: 0 }],
+        [{ solarKwh: '100', recycledKg: '3' }, { debtKg: 0, creditKg: 73 }],
+        [{ vehicleKm: '0.01', treesPlanted: '2' }, { debtKg: 1, creditKg: 40 }],
+        [{ gridElectricityKwh: null, solarCapacityKw: '5' }, { debtKg: 0, creditKg: 0 }],
+    ])('%j', (activities, expected) => {
+        expect(previewReport(activities, factorSet)).toEqual(expected)
     })
 
-it('converts all six activity inputs to kg and rounds down only earned tokens', () => {
-    expect(calculateCredits({
-        energyKwh: '100', carbonEmittedKg: 10, vehicleKm: 100,
-        recycleKg: 5, treesPlanted: 6, cleanEnergyKwh: 100,
-    })).toEqual({ emissions: 113, reductions: 204.5, net: 91.5, credits: 91 })
+    it.each(['-1', '1,5', '1e3', '1.234', 'abc'])('shows no estimate for %s', value => {
+        expect(previewReport({ gridElectricityKwh: value }, factorSet)).toBeNull()
+    })
+
+    it('shows no estimate before the factors are loaded', () => {
+        expect(previewReport({ gridElectricityKwh: '1' }, null)).toBeNull()
+    })
+})
+
+it('nonNegativeAmount ignores everything that is not a positive number', () => {
+    expect(['', 'invalid', -4, NaN, Infinity, true, null, undefined].map(nonNegativeAmount)).toEqual(Array(8).fill(0))
+    expect(['2.5', 3n, 4].map(nonNegativeAmount)).toEqual([2.5, 3, 4])
 })

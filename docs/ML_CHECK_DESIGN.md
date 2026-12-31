@@ -1,6 +1,11 @@
 # CarboCred: Report Check Design
 
-Status: **design only, nothing here is built.** Written 2026-12-30 against commit `725b068`.
+Status: **the report, the rules and the admin review are built. The model is only prepared (see [ml/README.md](../ml/README.md)) and has no results.** Written 2026-12-30 against commit `725b068`; "today" below means that commit.
+
+What was built differently:
+
+- The grid factor is 0.716 kg/kWh from CEA version 19 (2022-23), the newest official file that could be opened. The examples below still use 0.82.
+- Planted errors are tried on every report instead of a random 5%. The average is the same, without chance.
 Finding IDs such as `A2-07` refer to [AUDIT_REPORT_2.md](./AUDIT_REPORT_2.md). Task IDs such as `M7.2` refer to [TASKS.md](./TASKS.md).
 
 ---

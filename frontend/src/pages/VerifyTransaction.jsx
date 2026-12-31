@@ -385,9 +385,9 @@ export default function VerifyTransaction({ initialHash = '', onReturnHome }) {
         >
             <div style={s.header}>
                 <div>
-                    <h1 style={s.title}>Public Verification Node</h1>
+                    <h1 style={s.title}>Verify a transaction</h1>
                     <p style={s.subtitle}>
-                        Trustlessly verify Carbon Credit minting, retirement, and marketplace trades directly against the EVM RPC node.
+                        Reads the transaction from the blockchain and shows what it did. This proves that it happened, not that the report behind it is true.
                     </p>
                 </div>
                 {onReturnHome && (
@@ -436,8 +436,8 @@ export default function VerifyTransaction({ initialHash = '', onReturnHome }) {
                                 <SpotlightCard style={s.formCard}>
                                     <form onSubmit={handleManualVerify} style={s.form}>
                                         <div style={s.field}>
-                                            <label style={s.label}>Transaction Hash (0x)</label>
-                                            <input
+                                            <label style={s.label} htmlFor="verify-hash">Transaction Hash (0x)</label>
+                                            <input id="verify-hash"
                                                 type="text"
                                                 placeholder="0x..."
                                                 style={s.input}

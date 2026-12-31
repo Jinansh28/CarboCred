@@ -36,3 +36,14 @@ Thumbs.db
 .idea/
 *.suo
 *.user
+
+# Model experiment: raw data and Python environment
+ml/data/
+ml/.venv/
+__pycache__/
+
+# Private notes, never part of this repository
+/reports/
+/research_notes/
+/first_tests/
+/carbocred-audit-prompt.md

@@ -1,4 +1,5 @@
 import { describe, it, beforeEach, afterEach, mock } from "node:test";
+import { ethers } from "ethers";
 import assert from "node:assert/strict";
 import jwt from "jsonwebtoken";
 import { hashAccountId } from "../src/utils/hashAccountId.js";
@@ -7,14 +8,10 @@ import requireAdmin from "../src/middleware/requireAdmin.js";
 import User from "../src/models/User.js";
 import CreditRequest from "../src/models/CreditRequest.js";
 import {
-    awardCredits,
-    clearDebt,
     enqueueTx,
     getProvider,
     initSigner,
-    recordDebt,
     resetSigner,
-    setSignerForTest,
 } from "../signer.js";
 import { startListeners, stopListeners } from "../listener.js";
 
@@ -214,49 +211,39 @@ describe("signer and listener guards", () => {
         assert.throws(() => startListeners(() => {}), /Contract addresses are required/);
     });
 
-    it("signer serializes concurrent awardCredits/recordDebt/clearDebt calls sequentially", async () => {
+    it("signer asks the network for every nonce instead of reusing an answer", async () => {
+        process.env.RPC_URL = "http://127.0.0.1:8545";
+        resetSigner();
+        const provider = getProvider();
+        let count = 5;
+        // Replaces only the network call, so the real caching rules of ethers apply.
+        provider._detectNetwork = async () => ethers.Network.from(31337);
+        provider.send = async (method) => (method === "eth_chainId" ? "0x7a69" : `0x${(count++).toString(16)}`);
+        provider._send = async (payload) => [payload].flat().map(({ id, method }) => ({
+            id, result: method === "eth_chainId" ? "0x7a69" : `0x${(count++).toString(16)}`,
+        }));
+        const address = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
+        const first = await provider.getTransactionCount(address, "pending");
+        const second = await provider.getTransactionCount(address, "pending");
+        provider.destroy();
+        assert.deepEqual([first, second], [5, 6]);
+    });
+
+    it("signer runs queued tasks one at a time and in order", async () => {
         let active = 0;
         let maxActive = 0;
         const order = [];
-
-        const makeMockTx = (label, delayMs) => async () => {
-            active += 1;
-            maxActive = Math.max(maxActive, active);
-            order.push(`${label}:start`);
+        const task = (label, delayMs) => async () => {
+            maxActive = Math.max(maxActive, ++active);
             await new Promise((r) => setTimeout(r, delayMs));
-            order.push(`${label}:end`);
+            order.push(label);
             active -= 1;
-            return {
-                hash: `0x${label}`,
-                wait: async () => ({ hash: `0x${label}` }),
-            };
         };
 
-        setSignerForTest({
-            provider: {},
-            wallet: { address: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266" },
-            creditToken: {
-                awardCredits: makeMockTx("award", 25),
-                recordDebt: makeMockTx("debt", 15),
-                clearDebt: makeMockTx("clear", 10),
-            },
-        });
-
-        const [r1, r2, r3] = await Promise.all([
-            awardCredits("0x1111111111111111111111111111111111111111", 10n, "solar"),
-            recordDebt("0x1111111111111111111111111111111111111111", 5n, "coal"),
-            clearDebt("0x1111111111111111111111111111111111111111", 5n),
-        ]);
+        await Promise.all([enqueueTx(task("a", 15)), enqueueTx(task("b", 5)), enqueueTx(task("c", 1))]);
 
         assert.equal(maxActive, 1);
-        assert.deepEqual(order, [
-            "award:start", "award:end",
-            "debt:start", "debt:end",
-            "clear:start", "clear:end",
-        ]);
-        assert.equal(r1.hash, "0xaward");
-        assert.equal(r2.hash, "0xdebt");
-        assert.equal(r3.hash, "0xclear");
+        assert.deepEqual(order, ["a", "b", "c"]);
     });
 
     it("signer queue does not stall when an earlier queued operation rejects", async () => {
@@ -279,7 +266,7 @@ describe("signer and listener guards", () => {
 describe("CreditRequest schema definition", () => {
     it("defines expected status enum, audit fields, and indexes", () => {
         const statusEnum = CreditRequest.schema.path("status").options.enum;
-        assert.deepEqual(statusEnum, ["PENDING", "PROCESSING", "APPROVED", "REJECTED", "FAILED"]);
+        assert.deepEqual(statusEnum, ["PENDING", "PROCESSING", "NEEDS_CHECK", "APPROVED", "REJECTED", "FAILED"]);
 
         assert.ok(CreditRequest.schema.path("submittedBy"));
         assert.ok(CreditRequest.schema.path("reviewedBy"));
@@ -287,8 +274,8 @@ describe("CreditRequest schema definition", () => {
         assert.ok(CreditRequest.schema.path("rejectionReason"));
 
         const indexKeys = CreditRequest.schema.indexes().map(([keys]) => keys);
-        assert.ok(indexKeys.some((k) => k.status === 1 && k.createdAt === -1));
-        assert.ok(indexKeys.some((k) => k.entityAddress === 1 && k.createdAt === -1));
+        assert.ok(indexKeys.some((k) => k.status === 1 && k.createdAt === 1));
+        assert.ok(indexKeys.some((k) => k.entityAddress === 1 && k["report.facilityKey"] === 1));
         assert.ok(indexKeys.some((k) => k.submittedBy === 1 && k.createdAt === -1));
     });
 });

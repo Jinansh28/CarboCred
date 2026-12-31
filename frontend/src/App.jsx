@@ -1,5 +1,5 @@
 import { useState, useMemo, lazy, Suspense } from 'react'
-import { useAccount, useConnect, useDisconnect, useChainId, useSwitchChain, useConnectors } from 'wagmi'
+import { useAccount, useConnect, useDisconnect, useSwitchChain, useConnectors } from 'wagmi'
 import { targetChain } from './lib/chainConfig'
 import { useEntityPosition } from './hooks/useEntityPosition'
 import { useActiveListings, useListCredits, usePurchaseListing, useCancelListing } from './hooks/useMarketplace'
@@ -7,10 +7,10 @@ import { useLiveFeed } from './hooks/useLiveFeed'
 import { useCarbonAward } from './hooks/useCarbonAward'
 import { useEntityProfile } from './hooks/useEntityProfile'
 import { useMyRequests } from './hooks/useMyRequests'
-import { calculateCredits } from './lib/carbonCalculator'
-import { ListingStatus } from './lib/contracts'
+import { useFactorSet } from './hooks/useFactorSet'
+import { useLinkWallet } from './hooks/useLinkWallet'
+import { ActivityReportForm } from './components/ActivityReportForm'
 import { BusinessOnboardingModal } from './components/BusinessOnboardingModal'
-import { SpotlightCard } from './components/SpotlightCard'
 import MarketplacePage from './pages/MarketplacePage'
 import PurchaseSuccess from './pages/PurchaseSuccess'
 import LoginPage from './pages/LoginPage'
@@ -28,17 +28,6 @@ function RouteFallback() {
   return <div className="app-lazy-fallback">Loading view…</div>
 }
 
-// ── Helpers ────────────────────────────────────────────────────────────────
-
-function NetBadge({ net }) {
-  const isPositive = net >= 0n
-  return (
-    <span className={`net-badge ${isPositive ? 'positive' : 'negative'}`}>
-      {isPositive ? '+' : ''}{net.toString()} credits
-    </span>
-  )
-}
-
 // ── Main App ────────────────────────────────────────────────────────────────
 
 export default function App() {
@@ -48,27 +37,30 @@ export default function App() {
   // Auth view toggle (login ↔ signup)
   const [authView, setAuthView] = useState('login')
 
-  const { address, isConnected } = useAccount()
+  // The wallet's own network. It can be one that this app is not configured for.
+  const { address, isConnected, chainId } = useAccount()
   const { connect, error: connectError } = useConnect()
   const { disconnect } = useDisconnect()
-  const chainId = useChainId()
   const { switchChain } = useSwitchChain()
   const connectors = useConnectors()
   const isWrongChain = isConnected && chainId !== targetChain.id
 
   const { credits, debt, netCredits, availableNetCredits, isLoading: posLoading, refetch: refetchPos } = useEntityPosition()
   const { listings, isLoading: listLoading, refetch: refetchListings } = useActiveListings()
-  const { listCredits, isPending: isListing, error: listError } = useListCredits()
-  const { purchase, isPending: isPurchasing, error: purchaseError } = usePurchaseListing()
+  const { listCredits, isPending: isListing } = useListCredits()
+  const { purchase, isPending: isPurchasing } = usePurchaseListing()
   const { cancel, isPending: isCancelling } = useCancelListing()
   const { events, connected: wsConnected } = useLiveFeed()
-  const { isSubmitting, result, error: awardError, submitActivity, reset: resetAward } = useCarbonAward(token)
+  const { isSubmitting, result, error: awardError, submitReport } = useCarbonAward(token)
+  const { linkWallet, isLinking, error: linkError } = useLinkWallet()
+  const factorSet = useFactorSet()
   const { accountId, businessName, needsOnboarding, createProfile, loading: profileLoading, error: profileError } = useEntityProfile()
   const { requests: myRequests, loading: myRequestsLoading, error: myRequestsError, refetch: refetchMyRequests } = useMyRequests(token)
 
   const [listAmount, setListAmount] = useState('')
   const [listPriceEth, setListPriceEth] = useState('')
   const [localListError, setLocalListError] = useState(null)
+  const [marketError, setMarketError] = useState(null)
 
   // ── View State ─────────────────────────────────────────────────────────────
   const [currentView, setCurrentView] = useState('marketplace')
@@ -80,26 +72,6 @@ export default function App() {
     const params = new URLSearchParams(window.location.search)
     return (params.get('tx') || params.get('hash') || '').trim()
   }, [])
-
-  // ── Carbon calculator inputs ───────────────────────────────────────────────
-  const [calcInputs, setCalcInputs] = useState({
-    energyKwh: '', carbonEmittedKg: '', vehicleKm: '',
-    recycleKg: '', treesPlanted: '', cleanEnergyKwh: '',
-  })
-  const calcResult = useMemo(() => calculateCredits({
-    energyKwh: parseFloat(calcInputs.energyKwh) || 0,
-    carbonEmittedKg: parseFloat(calcInputs.carbonEmittedKg) || 0,
-    vehicleKm: parseFloat(calcInputs.vehicleKm) || 0,
-    recycleKg: parseFloat(calcInputs.recycleKg) || 0,
-    treesPlanted: parseFloat(calcInputs.treesPlanted) || 0,
-    cleanEnergyKwh: parseFloat(calcInputs.cleanEnergyKwh) || 0,
-  }), [calcInputs])
-
-  function setCalc(field, val) {
-    resetAward()
-    setLocalListError(null)
-    setCalcInputs(prev => ({ ...prev, [field]: val }))
-  }
 
   function handleConnect() {
     const connector = connectors[0]
@@ -145,6 +117,7 @@ export default function App() {
   }
 
   async function handleBuy(listingId, amount, pricePerCredit, isPartial = false) {
+    setMarketError(null)
     try {
       const txHash = await purchase(
         listingId,
@@ -156,26 +129,25 @@ export default function App() {
         setLastTxHash(txHash)
         setCurrentView('purchase-success')
       }
-    } catch (e) {
-      console.error('Purchase failed', e)
+    } catch (err) {
+      setMarketError(`The purchase did not go through. ${err?.shortMessage || err?.message || ''}`)
     }
   }
 
   async function handleCancel(listingId) {
+    setMarketError(null)
     try {
       await cancel(listingId)
       await Promise.all([refetchListings(), refetchPos()])
-    } catch (e) {
-      console.error('Cancel failed', e)
+    } catch (err) {
+      setMarketError(`The listing was not cancelled. ${err?.shortMessage || err?.message || ''}`)
     }
   }
 
-  async function handleAwardSubmit(e) {
-    e.preventDefault()
-    const ok = await submitActivity(address, calcResult.emissions, calcResult.reductions)
-    if (ok) {
-      await Promise.all([refetchPos(), refetchMyRequests()])
-    }
+  async function handleReport(body) {
+    const ok = await submitReport(body)
+    if (ok) await refetchMyRequests()
+    return ok
   }
 
   // ── Public /verify route (no login or wallet required) ────────────────────
@@ -316,7 +288,9 @@ export default function App() {
           refetchListings={refetchListings}
           onBuy={handleBuy}
           isPurchasing={isPurchasing}
-          purchaseError={purchaseError}
+          marketError={marketError}
+          isWrongChain={isWrongChain}
+          chainName={targetChain.name}
           onCancel={handleCancel}
           isCancelling={isCancelling}
           listAmount={listAmount}
@@ -325,15 +299,22 @@ export default function App() {
           setListPriceEth={setListPriceEth}
           onList={handleList}
           isListing={isListing}
-          listError={listError}
           localListError={localListError}
-          calcInputs={calcInputs}
-          setCalc={setCalc}
-          calcResult={calcResult}
-          onAwardSubmit={handleAwardSubmit}
-          isSubmitting={isSubmitting}
-          awardError={awardError}
-          awardResult={result}
+          reportPanel={(
+            <ActivityReportForm
+              address={address}
+              linkedWallet={user.walletAddress}
+              onLinkWallet={linkWallet}
+              isLinking={isLinking}
+              linkError={linkError}
+              factorSet={factorSet}
+              onSubmit={handleReport}
+              isSubmitting={isSubmitting}
+              error={awardError}
+              result={result}
+            />
+          )}
+          token={token}
           myRequests={myRequests}
           myRequestsLoading={myRequestsLoading}
           myRequestsError={myRequestsError}

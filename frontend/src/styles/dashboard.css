@@ -351,6 +351,17 @@
     color: var(--obs-text-2, #94a3b8);
 }
 
+.ft-sort {
+    font: inherit;
+    color: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+}
+
 .ft-sort-icon {
     margin-left: 0.3rem;
     font-size: 0.65rem;
