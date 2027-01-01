@@ -24,6 +24,7 @@ const wholeAmount = z
 const month = z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/, 'Use the form YYYY-MM');
 
 const isPositive = (value) => value !== null && Number(value) > 0;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const firstDay = (yearMonth) => new Date(`${yearMonth}-01T00:00:00Z`);
 const lastDay = (yearMonth) => {
     const [year, monthNumber] = yearMonth.split('-').map(Number);
@@ -59,7 +60,8 @@ const reportSchema = z
         const { activities } = report;
 
         if (report.toMonth < report.fromMonth) problem(['toMonth'], 'The last month is before the first');
-        else if (lastDay(report.toMonth) >= new Date()) problem(['toMonth'], 'The period is not over yet');
+        // lastDay is that day at 00:00, so the day itself still has to pass.
+        else if (lastDay(report.toMonth).getTime() + DAY_MS > Date.now()) problem(['toMonth'], 'The period is not over yet');
         else if (lastDay(report.toMonth) - firstDay(report.fromMonth) > 366 * 86_400_000) {
             problem(['toMonth'], 'A report can cover at most 12 months');
         }

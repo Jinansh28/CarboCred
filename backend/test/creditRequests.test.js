@@ -9,6 +9,7 @@ import User from "../src/models/User.js";
 import CreditRequest from "../src/models/CreditRequest.js";
 import errorHandler from "../src/middleware/errorHandler.js";
 import { createCreditRequestRouter } from "../src/routes/creditRequest.routes.js";
+import { parseSubmission } from "../src/services/reportInput.js";
 import { createApprovalService } from "../src/services/approvalService.js";
 import { runReportCheck } from "../src/services/reportCheck/index.js";
 import { createFakeChain } from "./helpers/fakeChain.js";
@@ -101,6 +102,17 @@ describe("/api/requests", () => {
         });
 
         const month = (offset) => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + offset, 1)).toISOString().slice(0, 7);
+        it("accepts a month only once its last day is over", () => {
+            const october = reportBody();
+            const errorAt = (now) => {
+                mock.timers.enable({ apis: ["Date"], now: new Date(now) });
+                try { return parseSubmission(october).error; } finally { mock.timers.reset(); }
+            };
+            assert.match(errorAt("2025-10-31T00:00:00.001Z"), /not over yet/);
+            assert.match(errorAt("2025-10-31T23:59:59.999Z"), /not over yet/);
+            assert.ok(!errorAt("2025-11-01T00:00:00Z"));
+        });
+
         for (const [name, body] of Object.entries({
             "the old format": { type: "CREDIT", amount: 10, reason: "Solar" },
             "no body": undefined,
